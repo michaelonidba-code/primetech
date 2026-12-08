@@ -39,7 +39,8 @@ function merge(a, b) {
 
 export function loadConfig(file = process.env.NEXUS_CONFIG || path.join(ROOT, 'config', 'nexus.json')) {
   let user = {};
-  if (fs.existsSync(file)) user = JSON.parse(fs.readFileSync(file, 'utf8'));
+  // Strip a UTF-8 BOM: Windows PowerShell 5 adds one when it writes files.
+  if (fs.existsSync(file)) user = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
   const cfg = merge(DEFAULTS, user);
   if (process.env.NEXUS_PORT) cfg.port = Number(process.env.NEXUS_PORT);
   if (process.env.NEXUS_HOST) cfg.host = process.env.NEXUS_HOST;

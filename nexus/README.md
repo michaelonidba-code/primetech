@@ -18,7 +18,23 @@ a live terminal. It keeps working on long jobs in the background, even while you
 | **Always on** | "Keep host awake" stops the computer from sleeping, using caffeinate, systemd-inhibit or SetThreadExecutionState. "Keep this screen on" holds a screen wake lock. Service files in `deploy/` start NEXUS at boot and restart it if it stops. |
 | **Voice** | Push-to-talk, an optional "Nexus …" wake word, and spoken answers, all built on the browser's speech engine. |
 
-## Start
+## Install on Windows (easiest)
+
+1. Download this repository: on GitHub, **Code → Download ZIP**, then unzip it (for example to `Documents\primetech`).
+2. Open the `nexus` folder and double-click **`Install-NEXUS.bat`**.
+3. Follow the prompts. The installer:
+   * installs Node.js if it is missing (using winget);
+   * asks for your API keys and saves them as Windows user environment variables (press Enter to skip any);
+   * asks whether to keep the PC awake and whether to start NEXUS at every sign-in;
+   * prints the access key, copies it to your clipboard, and opens NEXUS in your browser.
+4. Paste the key, name the device, and you're in.
+
+If Windows SmartScreen warns about the file, choose **More info → Run anyway**: the script is plain text in `deploy\setup-windows.ps1`, and you can read it first.
+For your phone to connect over Wi-Fi, set your network to **Private** in Windows settings. The installer shows a one-line firewall command to run as Administrator.
+
+To remove auto-start, run `Unregister-ScheduledTask -TaskName NEXUS` in PowerShell.
+
+## Start (any OS)
 
 Requires Node.js 20+.
 

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { EventEmitter } from 'node:events';
+import { pathToFileURL } from 'node:url';
 import { loadConfig, ROOT } from './config.js';
 import { Store, json, readBody, id, safeEqual } from './util.js';
 import { Providers } from './providers.js';
@@ -277,7 +278,8 @@ function lanUrls(port) {
 }
 
 // ---------- CLI entry ----------
-if (import.meta.url === `file://${process.argv[1]}`) {
+// pathToFileURL handles Windows paths (C:\...), which a plain `file://` prefix does not.
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const core = createNexus();
   const { cfg } = core;
   core.server.listen(cfg.port, cfg.host, () => {
