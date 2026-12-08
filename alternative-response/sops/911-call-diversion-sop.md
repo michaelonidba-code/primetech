@@ -6,7 +6,8 @@
 | Owner | Division Director, Alternative Response |
 | Partner owners | Emergency Communications Center (ECC) Director; BPD Patrol / Crisis Intervention Team (CIT) Coordinator; Baltimore City Fire Department (BCFD) EMS Medical Director |
 | Status | DRAFT for review. Not in effect until the approval block (Section 13) is signed. |
-| Version | 0.1 (draft) |
+| Version | 0.2 (draft): updated with Baltimore 911 data (2025 to Dec 2026), the 911 Behavioral Health Diversion pilot data (2021–2026), and Consent Decree text |
+| Data baseline | `alternative-response/data/baltimore-911-baseline.md` (sources, methods and figures cited in this SOP) |
 | Effective date | ____ / ____ / ______ |
 | Review date | 6 months after effective date, then every 12 months (see Section 12) |
 
@@ -26,7 +27,9 @@ This SOP sets out how calls to Baltimore 911 that are suitable for a non-law-enf
 
 | Anchor | How this SOP serves it | Status of source text |
 |---|---|---|
-| **Consent Decree, Paragraph 97** (*United States v. Police Department of Baltimore City et al.*, D. Md., 2017) | Operationalizes the City's commitment to divert suitable behavioral-health calls away from a police response and toward community-based crisis services, through call-taker screening, a triage decision table, and a non-police dispatch path. | Exact paragraph text not reproduced here. **[VERIFY: Law Department to confirm the current wording of Para. 97, any related paragraphs in the Behavioral Health section, and any monitor-approved deliverables or deadlines this SOP must satisfy.]** |
+| **Consent Decree, Paragraphs 98 and 114** (*United States v. Police Department of Baltimore City et al.*, No. 1:17-cv-00099-JKB, D. Md., filed 12 Jan 2017) | Para. 98 requires "a preference for the least police-involved response possible consistent with public safety" and, except in Emergency Petition situations, diversion to the behavioral health system "rather than jail or a hospital emergency room whenever appropriate." Para. 114 requires that "calls related to crises that do not necessitate a police response will be sent to other crisis services, such as a Mobile Crisis Team," and that dispatchers make "all reasonable efforts" to send a CIT officer when police are needed. These two paragraphs are the legal basis for Tiers 0–2 and the EP exclusion. | Quoted from the decree as filed. **[VERIFY: Law Department to confirm whether either paragraph has been modified, found in compliance or terminated since 2017, and which Monitor-approved dispatch policy implements Para. 114.]** |
+| **Consent Decree, Paragraph 97** (cited in the Division Director job description) | Requires the City to work with the Collaborative Planning and Implementation Committee (CPIC) to assess gaps in the behavioral health service system (crisis services, supportive housing, case management, ACT, SUD services) using a sample of police interactions. This SOP feeds that assessment through its QA reviews (Section 11), its "ART unavailable" and unmet-need data, and the Director's gap reports. | Quoted from the decree as filed. Para. 97 is a gap-assessment duty, not the diversion rule itself. |
+| **Consent Decree, Paragraphs 99, 110, 113, 119–122** | Para. 99: crisis can be identified from caller, witness or informant information given to dispatch (basis for the screening script). Paras. 110 and 119–120: CIT officers available in all districts at all times, and an annual review of how call-takers and dispatchers handle crisis calls (Tier 2 co-response; Section 11). Para. 113: crisis training for all dispatchers and supervisors (Section 11A). Paras. 121–122: collect and report behavioral health / crisis data, including on calls for service (Section 9). | Quoted or summarized from the decree as filed. **[VERIFY: current compliance status with the Monitor.]** |
 | **Violence Prevention Strategy** | Frees police capacity for violent and high-risk calls; links residents at elevated risk of violence (victims, those in conflict) to community violence intervention and services. | **[VERIFY: current strategy title, edition and the specific pillar/goal this SOP maps to.]** |
 | **Overdose Response Strategic Plan** | Puts naloxone-carrying, harm-reduction-trained responders on overdose-adjacent and substance-use calls; creates warm hand-offs to treatment, including buprenorphine induction pathways. | **[VERIFY: current plan edition and the objective numbers to cite.]** |
 | **Department vision / Executive Director priorities** | Right response, equity, and measurable outcomes. | **[VERIFY: current priority statement from the Executive Director.]** |
@@ -47,7 +50,14 @@ Evidence base informing the design (for context, not as binding standards): SAMH
 - Involuntary emergency petitions (EP) under Maryland law. ART staff do **not** initiate or execute EPs; they request the appropriate authority (Section 8.4). [VERIFY: Law Department to confirm which ART job classes, if any, may act as petitioners under Md. Code, Health–General § 10-622.]
 - Planned/scheduled outreach not triggered by a 911 call.
 
-**Service hours / geography:** [ASSUMPTION: 7 days/week, 07:00–23:00, citywide, with Tier 1 unavailable outside these hours. Outside ART hours, Tier 1 calls route to the 988 / mobile crisis path (Section 6.4) or are held as Tier 3.]
+**Service hours / geography:** 7 days a week, **08:00–24:00**, citywide. This window is based on 2025 BPD data: 78.7% of call types eligible for ART (Section 5.4, Group A) arrived between 08:00 and midnight, volume was nearly flat across days of the week, and the peak was 15:00–17:00 (about 4.3 calls an hour). Overnight (00:00–07:00, 18.4% of eligible calls), Tier 1 calls route to the 988 / mobile crisis path (Section 6.3, row 10) or are handled as Tier 2.
+
+**Phased rollout (from 2025 volumes):**
+- **Phase 1:** BEHAVIOR CRISIS, INTOXICATED PERS, LYING IN STREET and PANHANDLER calls, about 5,900 a year (16 a day). Plan 2–3 ART units per shift.
+- **Phase 2:** add well-being checks and the other Group A types, about 26,500 a year (72.5 a day). Plan 7–8 units at the 15:00–17:00 peak.
+- **Phase 3:** Group B types (for example DISORDERLY, MISSING PERSON) once ECC narrative screening is in place.
+
+Unit counts assume about 75 minutes per call for travel, scene time and documentation. [ASSUMPTION: replace with measured ART handling time after 90 days.] Districts with the most eligible calls in 2025 were Northeastern (11.4 a day), Central (9.9) and Northwestern (8.7); stage units there first.
 
 ---
 
@@ -61,7 +71,7 @@ Evidence base informing the design (for context, not as binding standards): SAMH
 | **Call-taker** | ECC staff member who answers the call and runs the screening script. |
 | **Dispatcher** | ECC staff member who assigns units. May be the same person as the call-taker on some consoles. |
 | **ART Desk / Clinician-in-ECC** | [ASSUMPTION] A behavioral health clinician embedded in or virtually linked to the ECC who can take a warm transfer for further triage and authorize Tier 1 dispatch on borderline calls. |
-| **988 / Crisis line** | The 988 Suicide & Crisis Lifeline call center serving Baltimore [VERIFY: current operator and direct transfer number/trunk], plus any regional crisis hotline. |
+| **988 / Crisis line** | The 988 Suicide & Crisis Lifeline call center serving Baltimore [VERIFY: current operator and direct transfer number/trunk], plus any regional crisis hotline. In the City's 911 Behavioral Health Diversion pilot (June 2021 to April 2026), Baltimore Crisis Response, Inc. (BCRI) took the diverted calls: 43% were resolved by phone, with a median call of 6 minutes. |
 | **Mobile crisis team (MCT)** | The behavioral health system's mobile crisis service dispatched by the 988/crisis center. [VERIFY: provider and dispatch arrangement.] |
 | **Co-response** | ART and police (preferably a CIT-trained officer) and/or EMS dispatched together, with police/EMS present for safety or medical need and ART leading engagement once the scene is safe. |
 | **Warm hand-off** | A live, person-to-person transfer (in person, phone or video) where the receiving provider accepts the client before ART leaves. A pamphlet or phone number alone is a **referral**, not a warm hand-off. |
@@ -85,7 +95,9 @@ Evidence base informing the design (for context, not as binding standards): SAMH
 | **ART Field Supervisor** | Real-time supervision of ART units; approves scene departures without resolution; first call for responder safety concerns; reviews every upgrade and every critical incident within the shift. |
 | **ART Responders** | Respond, assess scene safety, deliver on-scene services, complete warm hand-offs, document, and request upgrade when criteria are met. |
 | **BPD Patrol / CIT Officers** | Respond to Tier 2 and Tier 3; secure scene; hand off to ART when criteria in Section 8.3 are met; never use ART as a substitute for a required law enforcement action. |
-| **BCFD EMS** | Medical response and transport; co-respond on Tier 2 medical-plus-behavioral calls; medical direction on the naloxone protocol. |
+| **BCFD EMS** | Medical response and transport; co-respond on Tier 2 medical-plus-behavioral calls; medical direction on the naloxone protocol. BCFD was involved in 1,329 of 2,330 pilot diversion calls. |
+| **Baltimore City Sheriff's Office** | Serves emergency petition (EP) papers and court orders. BPD logged 1,356 "EP PAPERS" calls in 2025. These stay Tier 3; ART may be asked for follow-up once the order is executed. [VERIFY: Sheriff vs. BPD role on EP service, and a follow-up referral channel.] |
+| **Other law enforcement agencies in Baltimore City** (for example Baltimore City School Police, MTA Police, Maryland Transportation Authority Police, university police departments) | Their crisis calls do not appear in the public BPD calls-for-service data. Where they contact the ECC, the same screening and tiers apply. [VERIFY: which agencies dispatch through the ECC; draft referral or MOU language so their crisis calls can reach ART.] |
 | **988 / Crisis Center** | Accepts transfers for phone-resolvable crisis calls; dispatches mobile crisis where applicable; transfers back to 911 when imminent risk emerges. |
 | **Mayor's Office of Homeless Services (MOHS)** | Receives housing navigation referrals; provides shelter/bed availability information to ART. [VERIFY: referral channel and hours.] |
 | **City Law Department** | Reviews legal sections (EP, consent, duty-to-warn, data sharing) and signs off. |
@@ -177,6 +189,26 @@ All codes below are placeholders. **[VERIFY: ECC CAD administrator to assign fin
 | `AR-988F` | 988 transfer failed; returned to 911 queue |
 | `AR-CAN` | Cancelled before arrival (reason required) |
 
+### 5.4 Existing Baltimore call types mapped to tiers (2025 volumes)
+
+These are the call types already used in BPD calls-for-service data (Open Baltimore), with 2025 counts. The new `AR` codes above are added alongside them. The tier still depends on the screening answers; the call type only says which calls are screened for ART.
+
+| Group | Existing call type(s) | 2025 calls | Default path under this SOP |
+|---|---|---:|---|
+| **A: eligible by call type** | CHECK WELL-BEING (and variants: WELLNESS CHECK, WELFARE CHECK, WELLCHECK, CHK WELL BEING) | 20,580 | Screen → Tier 1 (`ARWC`) if all safety screens are NO |
+| A | BEHAVIOR CRISIS | 3,740 | Screen → Tier 0 or 1 (`ARBH` / `AR988`) |
+| A | INTOXICATED PERS | 1,430 | Screen → Tier 1 (`ARSU`); Tier 2 with EMS if unable to care for self |
+| A | LYING IN STREET | 374 | Screen → Tier 1 (`ARHN`); EMS if not alert or breathing abnormally |
+| A | PANHANDLER | 345 | Tier 1 (`ARHN`) |
+| **B: eligible after more questions** | DISORDERLY | 65,725 | Tier 1 or 2 only if the narrative points to a behavioral health need with no violence; otherwise police |
+| B | MISSING PERSON | 6,739 | Police lead; ART supports for wandering or vulnerable adults |
+| B | SQUEEGEE DIST, JUV DISTURBANCE, STREET DISTURB, LOITERING, TRESPASSING | 4,452 | Screen; Tier 1 or 2 where there is no crime in progress |
+| **C: behavioral health, police/EMS lead** | OVERDOSE; NONBREATHING / A | 3,848 | Tier 3, EMS lead; ART follow-up for harm reduction |
+| C | EP PAPERS, EP, EMERG PETITION | 1,519 | Tier 3 (excluded by Para. 98) |
+| C | BEHAV CRISIS-VIO, BEHAV CRISIS-WEA, ATT SUICIDE-VIOL, ATT SUICIDE-WEAP | 1,093 | Tier 3; Tier 2 or hand-off once the scene is safe |
+
+**Data gap:** call types seen in the diversion pilot (ATT SUICIDE, SUICIDE THREAT, SUIC ALERT, SUIC INTENT, PSYCH ALERT, DIVERSION NOTIFY) do not appear in the public calls-for-service data. **[VERIFY: ECC to supply the full internal call-type list so those types can be mapped; Tier 0 / `ARSI` likely applies to many of them.]**
+
 ---
 
 ## 6. Triage Decision Table and Response Tiers
@@ -251,7 +283,7 @@ Read top to bottom. **The first row that matches decides the tier.**
 
 ### 7.3 Target response times
 
-All targets are **[ASSUMPTION]** pending capacity modeling and agreement with the ECC; set final values after 90 days of baseline data.
+All targets are **[ASSUMPTION]** pending capacity modeling and agreement with the ECC; set final values after 90 days of baseline data. The public BPD calls-for-service data has no dispatch, arrival or clear times, so these targets cannot yet be checked against current police response times for the same call types. **[VERIFY: ECC to provide 2025 dispatch-to-arrival times for the Section 5.4 call types.]** Of the eligible calls in 2025, BPD coded 75.6% "Low" and 23.8% "Medium" priority; ART targets should beat the current police response for those priorities.
 
 | Interval | Tier 1 target | Tier 2 target |
 |---|---|---|
@@ -478,6 +510,19 @@ Caller ──► ECC / CAD ──(dispatch data: location, triage, safety notes)
 | Client satisfaction | Brief survey at follow-up | ≥ 80% satisfied [ASSUMPTION] |
 | Equity | All KPIs above, broken down by neighborhood/police district, race/ethnicity, age band, language | Disparities > [ASSUMPTION: 10 points] trigger review |
 | Screening fidelity | % audited calls where tier matched the decision table | ≥ 95% [ASSUMPTION] |
+
+**Starting baselines (2025 and the 2021–2026 pilot), from the data baseline:**
+
+| Measure | Baseline | Source |
+|---|---|---|
+| Eligible calls (Group A) | 26,469 in 2025 (72.5 a day); about 28,200 annualized for 2026 | BPD calls for service |
+| Calls handled through diversion | About 500 a year (509 in 2025), about 2% of Group A | Diversion pilot |
+| Share of pilot calls where police and/or fire were still sent | 46% (co-notification) | Diversion pilot |
+| In-person mobile crisis response | 7% of pilot calls; 22% "not dispatched" or "no team available" | Diversion pilot |
+| Resolved by phone (Tier 0 proxy) | 43% of pilot calls; median call 6 minutes | Diversion pilot |
+| Escalated, or police called / emergency petition | 13% escalated; 12% police called or EP | Diversion pilot |
+| Police report written | 12.3% of pilot calls | Diversion pilot |
+| Data quality: failed or interrupted, or no disposition | 13% and 5% of pilot calls | Diversion pilot. Target: under 5% combined [ASSUMPTION] |
 
 ---
 

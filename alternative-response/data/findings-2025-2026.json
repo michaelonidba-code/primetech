@@ -1,0 +1,425 @@
+{
+ "total_2025": 2001447,
+ "officer_admin_2025": 1445650,
+ "resident_2025": 555797,
+ "no_voice_2025": 70706,
+ "groups": {
+  "2025": {
+   "B_screen_dependent": 76916,
+   "A_core_eligible": 26469,
+   "C_bh_police_ems_lead": 6460
+  },
+  "2026": {
+   "B_screen_dependent": 72665,
+   "A_core_eligible": 26448,
+   "C_bh_police_ems_lead": 5023
+  }
+ },
+ "days2026": 342,
+ "last2026": "2026-12-08T02:37:00",
+ "types": [
+  {
+   "group": "A_core_eligible",
+   "type": "Well-being / welfare check",
+   "n2025": 20580,
+   "n2026ytd": 20760,
+   "n2026_annualized": 22156
+  },
+  {
+   "group": "A_core_eligible",
+   "type": "BEHAVIOR CRISIS",
+   "n2025": 3740,
+   "n2026ytd": 3759,
+   "n2026_annualized": 4012
+  },
+  {
+   "group": "A_core_eligible",
+   "type": "INTOXICATED PERS",
+   "n2025": 1430,
+   "n2026ytd": 1351,
+   "n2026_annualized": 1442
+  },
+  {
+   "group": "A_core_eligible",
+   "type": "LYING IN STREET",
+   "n2025": 374,
+   "n2026ytd": 275,
+   "n2026_annualized": 293
+  },
+  {
+   "group": "A_core_eligible",
+   "type": "PANHANDLER",
+   "n2025": 345,
+   "n2026ytd": 303,
+   "n2026_annualized": 323
+  },
+  {
+   "group": "B_screen_dependent",
+   "type": "DISORDERLY",
+   "n2025": 65725,
+   "n2026ytd": 62504,
+   "n2026_annualized": 66707
+  },
+  {
+   "group": "B_screen_dependent",
+   "type": "MISSING PERSON",
+   "n2025": 6739,
+   "n2026ytd": 6901,
+   "n2026_annualized": 7365
+  },
+  {
+   "group": "B_screen_dependent",
+   "type": "SQUEEGEE DIST",
+   "n2025": 2258,
+   "n2026ytd": 962,
+   "n2026_annualized": 1027
+  },
+  {
+   "group": "B_screen_dependent",
+   "type": "JUV DISTURBANCE",
+   "n2025": 988,
+   "n2026ytd": 1117,
+   "n2026_annualized": 1192
+  },
+  {
+   "group": "B_screen_dependent",
+   "type": "STREET DISTURB",
+   "n2025": 881,
+   "n2026ytd": 743,
+   "n2026_annualized": 793
+  },
+  {
+   "group": "B_screen_dependent",
+   "type": "LOITERING",
+   "n2025": 169,
+   "n2026ytd": 264,
+   "n2026_annualized": 282
+  },
+  {
+   "group": "B_screen_dependent",
+   "type": "TRESPASSING",
+   "n2025": 156,
+   "n2026ytd": 174,
+   "n2026_annualized": 186
+  },
+  {
+   "group": "C_bh_police_ems_lead",
+   "type": "OVERDOSE",
+   "n2025": 3645,
+   "n2026ytd": 2327,
+   "n2026_annualized": 2483
+  },
+  {
+   "group": "C_bh_police_ems_lead",
+   "type": "EP  PAPERS",
+   "n2025": 1356,
+   "n2026ytd": 1497,
+   "n2026_annualized": 1598
+  },
+  {
+   "group": "C_bh_police_ems_lead",
+   "type": "BEHAV CRISIS-VIO",
+   "n2025": 801,
+   "n2026ytd": 670,
+   "n2026_annualized": 715
+  },
+  {
+   "group": "C_bh_police_ems_lead",
+   "type": "NONBREATHING / A",
+   "n2025": 203,
+   "n2026ytd": 190,
+   "n2026_annualized": 203
+  },
+  {
+   "group": "C_bh_police_ems_lead",
+   "type": "EP",
+   "n2025": 139,
+   "n2026ytd": 83,
+   "n2026_annualized": 89
+  },
+  {
+   "group": "C_bh_police_ems_lead",
+   "type": "BEHAV CRISIS-WEA",
+   "n2025": 138,
+   "n2026ytd": 106,
+   "n2026_annualized": 113
+  },
+  {
+   "group": "C_bh_police_ems_lead",
+   "type": "ATT SUICIDE-VIOL",
+   "n2025": 91,
+   "n2026ytd": 74,
+   "n2026_annualized": 79
+  },
+  {
+   "group": "C_bh_police_ems_lead",
+   "type": "ATT SUICIDE-WEAP",
+   "n2025": 63,
+   "n2026ytd": 49,
+   "n2026_annualized": 52
+  },
+  {
+   "group": "C_bh_police_ems_lead",
+   "type": "EMERG PETITION",
+   "n2025": 24,
+   "n2026ytd": 27,
+   "n2026_annualized": 29
+  }
+ ],
+ "A_priority_2025": {
+  "Low": 20008,
+  "Medium": 6288,
+  "High": 172,
+  "Non-Emergency": 1
+ },
+ "A_hour_2025": [
+  984,
+  893,
+  823,
+  586,
+  522,
+  496,
+  564,
+  783,
+  937,
+  1184,
+  1258,
+  1274,
+  1403,
+  1320,
+  1402,
+  1527,
+  1564,
+  1457,
+  1372,
+  1334,
+  1284,
+  1234,
+  1157,
+  1111
+ ],
+ "A_dow_2025": {
+  "Mon": 3803,
+  "Tue": 3737,
+  "Wed": 3862,
+  "Thu": 3901,
+  "Fri": 3898,
+  "Sat": 3730,
+  "Sun": 3538
+ },
+ "A_share_windows": {
+  "07-19": 58.5,
+  "08-24": 78.7,
+  "10-22": 62.1,
+  "14-02": 57.9,
+  "00-07": 18.4
+ },
+ "A_district_2025": {
+  "Northeastern": 4146,
+  "Central": 3597,
+  "Northwestern": 3163,
+  "Southeastern": 3062,
+  "Southern": 3027,
+  "Northern": 2867,
+  "Southwestern": 2710,
+  "Eastern": 2060,
+  "Western": 1820,
+  "Unknown": 17
+ },
+ "A_month": {
+  "2025-01": 2126,
+  "2025-02": 1898,
+  "2025-03": 2353,
+  "2025-04": 2237,
+  "2025-05": 2389,
+  "2025-06": 2346,
+  "2025-07": 2554,
+  "2025-08": 2368,
+  "2025-09": 2201,
+  "2025-10": 2069,
+  "2025-11": 1955,
+  "2025-12": 1973,
+  "2026-01": 2203,
+  "2026-02": 2012,
+  "2026-03": 2406,
+  "2026-04": 2239,
+  "2026-05": 2431,
+  "2026-06": 2391,
+  "2026-07": 2546,
+  "2026-08": 2414,
+  "2026-09": 2403,
+  "2026-10": 2411,
+  "2026-11": 2379,
+  "2026-12": 613
+ },
+ "A_per_day_2025": 72.5,
+ "A_peak_hour_per_hour_2025": 4.28,
+ "behavior_crisis_2025": {
+  "n": 3740,
+  "per_day": 10.2,
+  "priority": {
+   "Medium": 3735,
+   "High": 5
+  },
+  "hour": [
+   145,
+   97,
+   104,
+   92,
+   55,
+   69,
+   71,
+   108,
+   130,
+   168,
+   180,
+   170,
+   201,
+   180,
+   183,
+   235,
+   227,
+   202,
+   209,
+   207,
+   205,
+   189,
+   165,
+   148
+  ]
+ },
+ "C_district_2025": {
+  "Central": 896,
+  "Northwestern": 855,
+  "Northeastern": 806,
+  "Southern": 757,
+  "Southwestern": 698,
+  "Western": 695,
+  "Eastern": 676,
+  "Northern": 559,
+  "Southeastern": 509,
+  "Unknown": 9
+ },
+ "pilot": {
+  "n": 2330,
+  "range": [
+   "2021-06-16",
+   "2026-04-01"
+  ],
+  "by_year": {
+   "2021": 367,
+   "2022": 529,
+   "2023": 446,
+   "2024": 325,
+   "2025": 509,
+   "2026": 154
+  },
+  "responseType": {
+   "co-notification": 1075,
+   "diversion": 581,
+   "unable to divert": 357,
+   "escalated diversion": 313,
+   "no attempt": 3,
+   "not eligible": 1
+  },
+  "eligibleByCallType": {
+   "yes": 1403,
+   "no": 927
+  },
+  "agencies": {
+   "BCRI": 774,
+   "BCRI BCFD BPD": 722,
+   "BCRI BCFD": 604,
+   "BCRI BPD": 224,
+   "Unknown": 2,
+   "BCFD BPD": 2,
+   "BCRI-Unknown": 1,
+   "BCFD": 1
+  },
+  "callerDeclined": {
+   "no": 2272,
+   "yes": 58
+  },
+  "policeReport": {
+   "no": 2044,
+   "yes": 286
+  },
+  "mct": {
+   "Handled on hotline, no mobile team needed": 772,
+   "Other / unknown / NA": 643,
+   "Mobile team not dispatched": 468,
+   "Caller declined mobile team": 232,
+   "Mobile crisis team responded": 163,
+   "No mobile team available": 52
+  },
+  "disposition": {
+   "Resolved by phone (support, info, safety plan)": 1009,
+   "Call failed / interrupted": 293,
+   "Police called / emergency petition": 275,
+   "Other": 259,
+   "Referred to mobile crisis team": 213,
+   "Emergency services (EMS)": 155,
+   "No disposition recorded": 126
+  },
+  "call_len_min": {
+   "n": 1667,
+   "median": 6,
+   "p75": 11,
+   "p90": 18
+  },
+  "district": {
+   "Northeastern": 352,
+   "Northwestern": 328,
+   "Northern": 249,
+   "Southwestern": 244,
+   "Western": 243,
+   "Central": 225,
+   "Southeastern": 214,
+   "Southern": 173,
+   "Eastern": 153,
+   "NA": 149
+  },
+  "fire_orig": {
+   "NA": 568,
+   "PSYCH ALERT": 472,
+   "SUICIDE THREAT": 294,
+   "SUIC ALERT": 230,
+   "SUIC INTENT": 117,
+   "SUIC VIOLENT": 87,
+   "PSYCH VIOLENT": 60,
+   "PSYCH UNK": 58,
+   "PYSCH ALERT HX": 54,
+   "PYSCH ALOC": 42,
+   "PSYCH TRB BREATH": 37,
+   "SUIC VIOL WEAP": 29
+  },
+  "police_orig": {
+   "NA": 1330,
+   "DIVERSION NOTIFY": 130,
+   "BEHAVIOR CRISIS": 98,
+   "BEHAV CRISIS-VIO": 91,
+   "ATT SUICIDE": 90,
+   "PSYCH ALERT": 76,
+   "ATT SUICIDE-VIOL": 76,
+   "SUIC ALERT": 64,
+   "SUICIDE THREAT": 62,
+   "SUIC INTENT": 60,
+   "ATT SUICIDE-WEAP": 40,
+   "BEHAV CRISIS-WEA": 22
+  },
+  "police_final": {
+   "NA": 1330,
+   "BEHAVIOR CRISIS": 219,
+   "RA POLICE": 146,
+   "DIVERSION NOTIFY": 120,
+   "SICK CASE": 109,
+   "OTHER": 82,
+   "FAMILY DISTURB": 60,
+   "BEHAV CRISIS-VIO": 47,
+   "ATT SUICIDE": 43,
+   "DISORDERLY": 37,
+   "ATT SUICIDE-VIOL": 24,
+   "CHECK WELL-BEING": 16
+  }
+ }
+}
