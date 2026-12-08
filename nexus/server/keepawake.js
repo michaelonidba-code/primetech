@@ -1,0 +1,48 @@
+// Keep the host machine awake while NEXUS works, using each OS's own mechanism.
+import { spawn } from 'node:child_process';
+import os from 'node:os';
+
+export class KeepAwake {
+  constructor(onChange = () => {}) { this.proc = null; this.error = ''; this.onChange = onChange; }
+
+  get state() { return { active: !!this.proc, platform: os.platform(), error: this.error }; }
+
+  enable() {
+    if (this.proc) return this.state;
+    this.error = '';
+    const plat = os.platform();
+    let cmd, args;
+    if (plat === 'darwin') {
+      cmd = 'caffeinate'; args = ['-dimsu', '-w', String(process.pid)]; // ends automatically if NEXUS exits
+    } else if (plat === 'linux') {
+      cmd = 'systemd-inhibit'; args = ['--what=idle:sleep:handle-lid-switch', '--who=NEXUS', '--why=AI missions running', '--mode=block', 'sleep', 'infinity'];
+    } else if (plat === 'win32') {
+      cmd = 'powershell.exe';
+      args = ['-NoProfile', '-Command',
+        '$s=Add-Type -MemberDefinition \'[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);\' -Name P -Namespace W -PassThru;' +
+        ' while($true){ $s::SetThreadExecutionState(0x80000003) | Out-Null; Start-Sleep -Seconds 30 }'];
+    } else {
+      this.error = `Keep-awake is not supported on ${plat}`;
+      this.onChange(this.state);
+      return this.state;
+    }
+    try {
+      const p = spawn(cmd, args, { stdio: 'ignore' });
+      p.on('error', (e) => { this.error = `${cmd}: ${e.message}`; this.proc = null; this.onChange(this.state); });
+      p.on('exit', () => { if (this.proc === p) { this.proc = null; this.onChange(this.state); } });
+      this.proc = p;
+    } catch (e) {
+      this.error = e.message;
+    }
+    this.onChange(this.state);
+    return this.state;
+  }
+
+  disable() {
+    const p = this.proc;
+    this.proc = null;
+    p?.kill();
+    this.onChange(this.state);
+    return this.state;
+  }
+}

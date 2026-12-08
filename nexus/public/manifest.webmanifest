@@ -1,0 +1,14 @@
+{
+  "name": "NEXUS Command Center",
+  "short_name": "NEXUS",
+  "description": "Personal AI command center: models, agents, missions and devices",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#03060d",
+  "theme_color": "#03060d",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

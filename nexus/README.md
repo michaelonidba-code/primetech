@@ -1,0 +1,101 @@
+# NEXUS: personal AI command center
+
+NEXUS is a self-hosted command center that runs on your own computer. It connects all your AI
+models and agents in one place. Every device you own (laptop, phone, tablet) connects to it as
+a live terminal. It keeps working on long jobs in the background, even while you are away.
+
+![Desktop](docs/desktop.png)
+
+## What it does
+
+| Capability | How |
+|---|---|
+| **One console for every model** | Claude (Anthropic SDK), OpenAI, Gemini, OpenRouter, Groq, DeepSeek, xAI, Mistral, any OpenAI-compatible server, and local models through **Ollama** and **LM Studio**. Responses stream token by token. Models are discovered automatically from each provider. |
+| **Agents with tools** | Agents read and write files in a sandboxed workspace, fetch web pages, run shell commands (each one approved by you), ask other models for second opinions, delegate to other agents, and use persistent memory. The tool protocol works with every provider, local models included. Create your own agents in the UI. |
+| **Council mode** | Several models answer the same question in parallel, each in its own lane. A fusion model then merges them into one answer and points out where they disagree. |
+| **Missions** | Give NEXUS a goal. An agent works on it in cycles. After each cycle a reviewer model decides whether the goal is met, and if not, work continues. State is saved after every step, so missions **resume after a crash or reboot**. Failed cycles retry with backoff. Missions can repeat on a schedule ("every 60 minutes"). Every device is notified when one finishes. |
+| **Every device connected** | Laptop, phone and tablet sign in and appear on the Devices panel: online status, battery level, last seen. Ping a device, and approve or deny agent actions from whichever device is in your hand. NEXUS installs as an app (PWA) on iOS, Android, Mac, Windows and Linux. |
+| **Always on** | "Keep host awake" stops the computer from sleeping, using caffeinate, systemd-inhibit or SetThreadExecutionState. "Keep this screen on" holds a screen wake lock. Service files in `deploy/` start NEXUS at boot and restart it if it stops. |
+| **Voice** | Push-to-talk, an optional "Nexus …" wake word, and spoken answers, all built on the browser's speech engine. |
+
+## Start
+
+Requires Node.js 20+.
+
+```bash
+cd nexus
+npm install
+export ANTHROPIC_API_KEY=...        # and/or OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY
+npm start
+```
+
+The terminal prints the URLs and your **access key**. Open the URL, paste the key, and name the device.
+
+* **No keys yet?** The built-in `simulator` provider lets you try every feature offline.
+  Or install [Ollama](https://ollama.com), run `ollama pull llama3.2`, and NEXUS finds the model automatically.
+* **Claude without a key file:** if you have used `ant auth login`, the Anthropic SDK picks up that sign-in automatically.
+
+### Connect your phone
+
+1. On the laptop, go to **Devices → Pair new**. It shows a URL and a 6-digit code.
+2. On the phone (same Wi-Fi), open the URL and enter the code.
+3. Use **Share → Add to Home Screen** to install it as an app.
+
+**Away from home:** install [Tailscale](https://tailscale.com) on the computer and the phone, then
+open `http://<computer-name>:7777`. This gives you a private, encrypted network without opening
+any ports to the internet. Do **not** port-forward NEXUS to the public internet.
+
+### Run it 24/7
+
+| OS | File | What it does |
+|---|---|---|
+| Linux | `deploy/nexus.service` | systemd user service with restart-on-failure; `loginctl enable-linger` keeps it running when you are logged out |
+| macOS | `deploy/com.nexus.command.plist` | launchd agent, starts at login, kept alive |
+| Windows | `deploy/install-windows.ps1` | scheduled task at sign-in with automatic restart |
+
+To keep the machine from sleeping from the moment NEXUS starts, set `"keepAwake": { "onStart": true }`.
+On a laptop, also keep it plugged in. Closing the lid still sleeps most laptops unless the OS is set to stay awake with the lid closed.
+
+## Configure
+
+Copy `config/nexus.example.json` to `config/nexus.json` and edit it. You can:
+
+* add any OpenAI-compatible endpoint as a provider (`"type": "openai"`, `baseUrl`, `apiKeyEnv`);
+* set `defaultModel` (format `provider:model`, e.g. `ollama:llama3.2`);
+* enable the shell tool (`tools.shell.enabled`). Each command still needs your approval unless you set `requireApproval: false`, which is not recommended;
+* tune mission concurrency, cycles and steps.
+
+Data lives in `data/` (agents, missions, devices, memory, access key). Agent file output goes to `workspace/`.
+
+## Security model
+
+* Every device has its own token, stored only as a hash, and can be revoked from the Devices panel. Pairing codes work once and expire after 10 minutes.
+* Cookies are `HttpOnly` and `SameSite=Strict`. Writes also need a custom header, so other websites cannot send commands to NEXUS. Login is rate-limited.
+* File tools cannot leave the workspace. The shell tool is off by default, and when on it asks for approval on your devices before every command.
+* API keys stay on the server. Browsers never see them.
+
+## Honest limits
+
+* NEXUS is only as capable as the models you connect. It orchestrates them; it does not make any single model smarter.
+* It controls the computer it runs on, through the tools above. On a phone it can notify, ping and take commands. It cannot control other apps on the phone; iOS and Android do not allow that for web apps.
+* Notifications reach a device while NEXUS is open on it, including in a background tab. Closed-app push notifications are not implemented yet; they would need Web Push.
+* Missions spend API credits on every cycle. Set `maxCycles` with your budget in mind.
+
+## Develop
+
+```bash
+npm test     # end-to-end tests against a live server, using the simulator (no keys needed)
+```
+
+```
+server/
+  index.js      HTTP server, auth, routes, live event stream
+  providers.js  streaming adapters: Anthropic SDK, OpenAI-compatible, Gemini, Ollama, simulator
+  agents.js     model-agnostic tool loop, council fusion, default agents
+  tools.js      sandboxed tools (files, web, shell with approval, memory, delegation, notify)
+  missions.js   persistent mission scheduler with review, retry and repeat
+  devices.js    devices, pairing, approvals, broadcast
+  keepawake.js  OS-level sleep prevention
+public/         the web app (no build step): HUD, console, missions, devices, voice
+deploy/         always-on service files for Linux, macOS and Windows
+```
