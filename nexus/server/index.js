@@ -13,6 +13,8 @@ import { Missions } from './missions.js';
 import { Devices, Approvals } from './devices.js';
 import { KeepAwake } from './keepawake.js';
 import { availableTools } from './tools.js';
+import { vapidKeys } from './push.js';
+import { Threads } from './threads.js';
 
 export function createNexus(cfg = loadConfig()) {
   const bus = new EventEmitter();
@@ -23,7 +25,9 @@ export function createNexus(cfg = loadConfig()) {
   if (!secrets.data.ownerToken) { secrets.data.ownerToken = process.env.NEXUS_OWNER_TOKEN || id(16); secrets.flush(); }
   if (process.env.NEXUS_OWNER_TOKEN) secrets.data.ownerToken = process.env.NEXUS_OWNER_TOKEN;
 
+  core.vapid = vapidKeys(secrets);
   core.providers = new Providers(cfg);
+  core.threads = new Threads(core, new Store(path.join(cfg.dataDir, 'threads.json'), { threads: {} }));
   core.agents = new Store(path.join(cfg.dataDir, 'agents.json'), { agents: DEFAULT_AGENTS });
   core.memory = new Store(path.join(cfg.dataDir, 'memory.json'), { facts: {} });
   core.devices = new Devices(core, new Store(path.join(cfg.dataDir, 'devices.json'), { devices: {} }));
@@ -34,7 +38,7 @@ export function createNexus(cfg = loadConfig()) {
   if (cfg.keepAwake.onStart) core.keepAwake.enable();
 
   // Fan bus events out to every connected device.
-  for (const ev of ['mission', 'missions', 'devices', 'approval', 'keepawake', 'agents']) {
+  for (const ev of ['mission', 'missions', 'devices', 'approval', 'keepawake', 'agents', 'thread', 'threads']) {
     bus.on(ev, (data) => core.devices.broadcast(ev, data));
   }
   const telemetry = setInterval(() => core.devices.broadcast('telemetry', telemetryNow(core)), 4000);
@@ -108,6 +112,10 @@ export function createNexus(cfg = loadConfig()) {
     memory: Object.keys(core.memory.data.facts).length,
     telemetry: telemetryNow(core),
     lanUrls: lanUrls(cfg.port),
+    publicUrl: cfg.publicUrl,
+    threads: core.threads.list(),
+    pushKey: core.vapid.publicKey,
+    pushEnabled: !!core.devices.store.data.devices[req.device.id]?.push,
   }));
 
   route('GET', '/api/events', async (req, res) => {
@@ -127,33 +135,79 @@ export function createNexus(cfg = loadConfig()) {
     res.on('close', () => { if (!res.writableEnded) ac.abort(); });
     res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
     const send = (e) => res.write(JSON.stringify(e) + '\n');
-    const messages = (body.messages || []).filter((m) => m && typeof m.content === 'string' && ['user', 'assistant'].includes(m.role));
+    // Thread mode: the server keeps the conversation, so every device sees and can continue it.
+    let thread = null;
+    if (typeof body.text === 'string') {
+      thread = core.threads.begin(body.threadId, body.text, req.device.name);
+      send({ type: 'thread', id: thread.id });
+    }
+    const messages = (thread ? thread.messages : body.messages || [])
+      .filter((m) => m && typeof m.content === 'string' && ['user', 'assistant'].includes(m.role))
+      .map(({ role, content }) => ({ role, content }));
+    const meta = body.mode === 'agent' ? `${body.agent || 'nexus'} · ${body.model || 'default'}`
+      : body.mode === 'council' ? `council · ${(body.models || []).length} models → ${body.model}` : body.model;
+    let answer = '';
+    const track = (e) => { if (e.type === 'token') answer += e.text; if (e.type === 'step' && e.step > 1) answer += '\n\n'; send(e); };
     if (!messages.length || messages.at(-1).role !== 'user') { send({ type: 'error', error: 'messages must end with a user message' }); return res.end(); }
     const started = Date.now();
     try {
       if (body.mode === 'agent') {
         const r = await core.agentsRuntime.runAgent({
           agentId: body.agent || 'nexus', model: body.model || undefined, task: messages.at(-1).content, history: messages.slice(0, -1),
-          signal: ac.signal, onEvent: send, source: `console (${req.device.name})`,
+          signal: ac.signal, onEvent: track, source: `console (${req.device.name})`,
         });
+        answer = r.answer;
+        thread && core.threads.finish(thread, answer, meta);
         send({ type: 'done', answer: r.answer, steps: r.steps, ms: Date.now() - started });
       } else if (body.mode === 'council') {
         const models = (body.models || []).slice(0, 6);
         if (models.length < 2) throw new Error('Council mode needs at least two models');
-        const r = await core.agentsRuntime.runCouncil({ models, messages, fusionModel: body.model, signal: ac.signal, onEvent: send });
+        const r = await core.agentsRuntime.runCouncil({ models, messages, fusionModel: body.model, signal: ac.signal, onEvent: track });
+        answer = r.answer;
+        thread && core.threads.finish(thread, answer, meta);
         send({ type: 'done', answer: r.answer, ms: Date.now() - started });
       } else {
-        let answer = '';
         for await (const t of core.providers.stream(body.model, { system: body.system || '', messages, signal: ac.signal })) {
-          answer += t;
-          send({ type: 'token', text: t });
+          track({ type: 'token', text: t });
         }
+        thread && core.threads.finish(thread, answer, meta);
         send({ type: 'done', answer, ms: Date.now() - started });
       }
     } catch (e) {
-      if (!ac.signal.aborted) send({ type: 'error', error: e.message });
+      if (ac.signal.aborted) {
+        if (thread) answer.trim() ? core.threads.finish(thread, answer.replace(/```action[\s\S]*?```/g, '').trim() + '\n\n*[stopped]*', meta) : core.threads.fail(thread);
+      } else {
+        thread && core.threads.fail(thread);
+        send({ type: 'error', error: e.message });
+      }
     }
     res.end();
+  });
+
+  route('GET', '/api/threads', async (req, res) => json(res, 200, core.threads.list()));
+  route('GET', '/api/threads/:id', async (req, res) => {
+    const t = core.threads.get(req.params.id);
+    t ? json(res, 200, t) : json(res, 404, { error: 'No such conversation' });
+  });
+  route('DELETE', '/api/threads/:id', async (req, res) => { core.threads.remove(req.params.id); json(res, 200, { ok: true }); });
+
+  route('POST', '/api/push/subscribe', async (req, res, body) => {
+    if (req.device.id === 'owner') return json(res, 400, { error: 'Push needs a signed-in device' });
+    core.devices.setPush(req.device, body.subscription || null);
+    json(res, 200, { ok: true });
+  });
+  route('POST', '/api/push/test', async (req, res) => {
+    const d = core.devices.store.data.devices[req.device.id];
+    if (!d?.push) return json(res, 400, { error: 'Push is not enabled on this device' });
+    const { sendPush } = await import('./push.js');
+    try {
+      const r = await sendPush(d.push, { type: 'notify', title: 'NEXUS', body: 'Push notifications are working.' },
+        { vapid: core.vapid, subject: cfg.push.subject });
+      if (r.gone) core.devices.setPush(d, null);
+      json(res, r.ok ? 200 : 502, r.ok ? { ok: true } : { error: `Push service answered ${r.status}` });
+    } catch (e) {
+      json(res, 502, { error: `Could not reach the push service: ${e.message}` });
+    }
   });
 
   route('POST', '/api/agents', async (req, res, body) => {
@@ -186,7 +240,9 @@ export function createNexus(cfg = loadConfig()) {
     m ? json(res, 200, m) : json(res, 404, { error: 'No such mission' });
   });
 
-  route('POST', '/api/pairing-code', async (req, res) => json(res, 200, { ...core.devices.newPairCode(), urls: lanUrls(cfg.port) }));
+  route('POST', '/api/pairing-code', async (req, res) => json(res, 200, {
+    ...core.devices.newPairCode(), urls: [...(cfg.publicUrl ? [cfg.publicUrl.replace(/\/$/, '')] : []), ...lanUrls(cfg.port)],
+  }));
   route('POST', '/api/heartbeat', async (req, res, body) => {
     if (req.device.id !== 'owner') core.devices.heartbeat(req.device, body);
     json(res, 200, { ok: true });
@@ -254,7 +310,7 @@ export function createNexus(cfg = loadConfig()) {
     clearInterval(telemetry);
     core.missions.stop();
     core.keepAwake.disable();
-    for (const s of [core.agents, core.memory, core.devices.store, core.missions.store]) s.flush();
+    for (const s of [core.agents, core.memory, core.devices.store, core.missions.store, core.threads.store]) s.flush();
     server.closeAllConnections?.();
     return new Promise((r) => server.close(r));
   };
@@ -292,7 +348,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   ██║ ╚████║███████╗██╔╝ ██╗╚██████╔╝███████║
   ╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝  command center online
 
-  Open:        ${urls.join('\n               ')}
+  Open:        ${[...(cfg.publicUrl ? [cfg.publicUrl + '  (HTTPS, for phones)'] : []), ...urls].join('\n               ')}
   Access key:  ${core.ownerToken()}
   Data:        ${cfg.dataDir}
   Workspace:   ${cfg.workspace}

@@ -94,7 +94,34 @@ if ($isAdmin) {
   Write-Host "(and make sure your Wi-Fi is set to a Private network in Windows settings)"
 }
 
-# 6. Start NEXUS: automatically at every sign-in, or just this once
+# 6. HTTPS for phones via Tailscale Serve (needed for push notifications, voice and app install)
+$publicUrl = ''
+$ts = Get-Command tailscale -ErrorAction SilentlyContinue
+if (-not $ts -and (Test-Path "$env:ProgramFiles\Tailscale\tailscale.exe")) { $ts = Get-Item "$env:ProgramFiles\Tailscale\tailscale.exe" }
+Write-Host ""
+if ($ts) {
+  if (Ask "Give NEXUS a private HTTPS address on your Tailscale network (Y/n)?") {
+    & $ts.Source serve --bg $port
+    if ($LASTEXITCODE -eq 0) {
+      $dns = ((& $ts.Source status --json | ConvertFrom-Json).Self.DNSName).TrimEnd('.')
+      if ($dns) {
+        $publicUrl = "https://$dns"
+        $cfg = Get-Content $cfgFile -Raw | ConvertFrom-Json
+        $cfg | Add-Member -NotePropertyName publicUrl -NotePropertyValue $publicUrl -Force
+        $cfg | ConvertTo-Json -Depth 5 | Set-Content -Path $cfgFile -Encoding UTF8
+        Write-Host "HTTPS address: $publicUrl" -ForegroundColor Green
+      }
+    } else {
+      Write-Host "Tailscale Serve did not start. In the Tailscale admin console, turn on MagicDNS and HTTPS certificates, then run:" -ForegroundColor Yellow
+      Write-Host "  tailscale serve --bg $port"
+    }
+  }
+} else {
+  Write-Host "Tip: for push notifications and voice on your phone, NEXUS needs HTTPS." -ForegroundColor Yellow
+  Write-Host "Install Tailscale (https://tailscale.com/download) on this PC and your phone, then run this setup again."
+}
+
+# 7. Start NEXUS: automatically at every sign-in, or just this once
 Write-Host ""
 $secrets = Join-Path $root 'data\secrets.json'
 if (Ask "Start NEXUS automatically every time you sign in (Y/n)?") {
@@ -104,7 +131,7 @@ if (Ask "Start NEXUS automatically every time you sign in (Y/n)?") {
   Write-Host "NEXUS started in a new window. Close that window to stop it."
 }
 
-# 7. Show the access key and open the app
+# 8. Show the access key and open the app
 for ($i = 0; $i -lt 30 -and -not (Test-Path $secrets); $i++) { Start-Sleep -Milliseconds 500 }
 if (-not (Test-Path $secrets)) {
   Write-Host "NEXUS did not start. Run 'npm start' in $root to see the error." -ForegroundColor Red
@@ -118,7 +145,8 @@ $ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
 Write-Host ""
 Write-Host "  NEXUS is online." -ForegroundColor Cyan
 Write-Host "  On this PC:   http://localhost:$port"
-foreach ($ip in $ips) { Write-Host "  On your phone: http://${ip}:$port" }
+if ($publicUrl) { Write-Host "  On your phone: $publicUrl   (secure; works anywhere you have Tailscale)" -ForegroundColor Green }
+foreach ($ip in $ips) { Write-Host "  On your Wi-Fi: http://${ip}:$port   (no push notifications or voice)" }
 Write-Host "  Access key:   $key   (copied to your clipboard)" -ForegroundColor Green
 Write-Host "  The key is also saved in $secrets"
 Write-Host ""

@@ -87,9 +87,11 @@
             <button class="tab" data-mode="council">Council</button>
           </div>
           <div class="console-opts">
+            <select id="thread-select" title="Conversations (shared by all your devices)"></select>
             <select id="model-select" title="Model"></select>
             <select id="agent-select" title="Agent" class="hidden"></select>
-            <button class="icon-btn" id="clear-chat" title="New conversation">⌫</button>
+            <button class="icon-btn" id="clear-chat" title="New conversation">＋</button>
+            <button class="icon-btn" id="delete-chat" title="Delete this conversation">🗑</button>
           </div>
         </header>
         <div id="council-picker" class="chips hidden" aria-label="Council models"></div>
@@ -134,7 +136,9 @@
         <div class="meter"><span>CPU load</span><div class="bar"><i id="cpu-bar"></i></div><b id="cpu-val">–</b></div>
         <div class="meter"><span>Memory</span><div class="bar"><i id="ram-bar"></i></div><b id="ram-val">–</b></div>
         <p class="dim small" id="host-line"></p>
+        <div id="insecure" class="warn-box hidden"></div>
         <div class="toggles">
+          <label class="toggle"><input type="checkbox" id="t-push"><span></span> Push notifications on this device</label>
           <label class="toggle"><input type="checkbox" id="t-awake"><span></span> Keep host awake</label>
           <label class="toggle"><input type="checkbox" id="t-screen"><span></span> Keep this screen on</label>
           <label class="toggle"><input type="checkbox" id="t-speak"><span></span> Speak answers</label>

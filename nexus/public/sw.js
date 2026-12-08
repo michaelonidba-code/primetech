@@ -1,5 +1,5 @@
 // Caches the app shell so NEXUS opens instantly and installs as an app. API calls always go to the network.
-const CACHE = 'nexus-v1';
+const CACHE = 'nexus-v2';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/icon.svg', '/manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
@@ -16,7 +16,30 @@ self.addEventListener('fetch', (e) => {
     return r;
   }).catch(() => caches.match(e.request).then((r) => r || caches.match('/index.html'))));
 });
+// Web Push from the NEXUS server (mission results, approvals, pings), shown even when the app is closed.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data?.text() }; }
+  const opts = { body: d.body || '', icon: '/icon.svg', badge: '/icon.svg', tag: d.approvalId || d.title || 'nexus', data: d, renotify: true };
+  if (d.approvalId) {
+    opts.requireInteraction = true;
+    opts.actions = [{ action: 'approve', title: 'Approve' }, { action: 'deny', title: 'Deny' }];
+  }
+  e.waitUntil(self.registration.showNotification(d.title || 'NEXUS', opts));
+});
+
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((cs) => (cs[0] ? cs[0].focus() : self.clients.openWindow('/'))));
+  const d = e.notification.data || {};
+  if (d.approvalId && (e.action === 'approve' || e.action === 'deny')) {
+    // Decide straight from the notification (Android, desktop). iOS shows no buttons, so a tap opens the app.
+    e.waitUntil(fetch(`/api/approvals/${encodeURIComponent(d.approvalId)}`, {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'x-nexus': '1' },
+      body: JSON.stringify({ approve: e.action === 'approve' }),
+    }).catch(() => self.clients.openWindow('/')));
+    return;
+  }
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    .then((cs) => (cs[0] ? cs[0].focus() : self.clients.openWindow(d.url || '/'))));
 });

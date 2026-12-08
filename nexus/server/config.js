@@ -28,6 +28,10 @@ const DEFAULTS = {
   },
   missions: { concurrency: 2, maxCycles: 20, maxStepsPerCycle: 12 },
   keepAwake: { onStart: false },
+  // publicUrl: the HTTPS address phones should use, e.g. https://my-pc.tailnet-name.ts.net (Tailscale Serve).
+  publicUrl: '',
+  // Contact address sent to push services (VAPID "sub"). Set it to an address of yours.
+  push: { subject: 'mailto:nexus@example.com' },
 };
 
 function merge(a, b) {

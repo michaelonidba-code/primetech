@@ -1,6 +1,7 @@
 // Devices, pairing, live event streams (SSE) and human approvals.
 // Every browser that signs in (laptop, phone, tablet) becomes a device with its own revocable token.
 import { id, now, sha256 } from './util.js';
+import { sendPush } from './push.js';
 
 const PAIR_TTL = 10 * 60 * 1000;
 
@@ -58,7 +59,16 @@ export class Devices {
   }
 
   list() {
-    return Object.values(this.store.data.devices).map(({ tokenHash, ...d }) => ({ ...d, online: (this.streams.get(d.id)?.size || 0) > 0 }));
+    return Object.values(this.store.data.devices).map(({ tokenHash, push, ...d }) => ({ ...d, push: !!push, online: (this.streams.get(d.id)?.size || 0) > 0 }));
+  }
+
+  setPush(d, subscription) {
+    if (subscription && (!/^https:\/\//.test(subscription.endpoint || '') || !subscription.keys?.p256dh || !subscription.keys?.auth)) {
+      throw Object.assign(new Error('Invalid push subscription'), { status: 400 });
+    }
+    d.push = subscription ? { endpoint: subscription.endpoint, keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth } } : undefined;
+    this.store.save();
+    this.changed();
   }
 
   changed() { this.core.bus.emit('devices', this.list()); }
@@ -85,12 +95,23 @@ export class Devices {
     for (const set of this.streams.values()) for (const res of set) this.send(res, event, data);
   }
 
-  /** Send a command (notify, speak, open, vibrate) to one device by id or name, or to all. Returns count. */
-  command(cmd, target) {
+  /**
+   * Send a command (notify, speak, open) to one device by id or name, or to all. Devices with a live
+   * stream get it instantly; notifications for devices without one go out as Web Push. Returns count.
+   */
+  command(cmd, target, { urgency = 'normal' } = {}) {
     let n = 0;
     for (const d of Object.values(this.store.data.devices)) {
       if (target && d.id !== target && d.name.toLowerCase() !== String(target).toLowerCase()) continue;
-      for (const res of this.streams.get(d.id) || []) { this.send(res, 'command', cmd); n++; }
+      const live = this.streams.get(d.id);
+      if (live?.size) {
+        for (const res of live) { this.send(res, 'command', cmd); n++; }
+      } else if (d.push && cmd.type === 'notify' && this.core.vapid) {
+        n++;
+        sendPush(d.push, cmd, { vapid: this.core.vapid, subject: this.core.cfg.push.subject, urgency })
+          .then((r) => { if (r.gone) { delete d.push; this.store.save(); this.changed(); } })
+          .catch(() => { /* offline push service: try again next time */ });
+      }
     }
     return n;
   }
@@ -106,7 +127,7 @@ export class Approvals {
       const timer = setTimeout(() => this.resolve(a.id, false, 'timeout'), 10 * 60 * 1000);
       this.pending.set(a.id, { ...a, resolve, timer });
       this.core.bus.emit('approval', { ...a, state: 'pending' });
-      this.core.devices.command({ type: 'notify', title: `Approval needed: ${tool}`, body: String(detail).slice(0, 140) });
+      this.core.devices.command({ type: 'notify', title: `Approval needed: ${tool}`, body: String(detail).slice(0, 140), approvalId: a.id }, undefined, { urgency: 'high' });
     });
   }
 

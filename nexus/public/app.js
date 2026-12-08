@@ -4,7 +4,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const S = {
-  state: null, models: {}, mode: localStorage.mode || 'direct', history: JSON.parse(localStorage.history || '[]'),
+  state: null, models: {}, mode: localStorage.mode || 'direct', history: [], threadId: localStorage.thread || '',
   council: JSON.parse(localStorage.council || '[]'), busy: null, energy: 0.15, expanded: new Set(),
   speak: localStorage.speak === '1', wake: localStorage.wake === '1', wakeLock: null,
 };
@@ -39,6 +39,7 @@ async function boot() {
   }
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
+  await loadThread(S.threadId);
   renderAll();
   connectEvents();
   discoverModels();
@@ -98,6 +99,19 @@ function connectEvents() {
   on('agents', (a) => { S.state.agents = a; renderAgents(); renderSelects(); });
   on('keepawake', (k) => { S.state.keepAwake = k; renderSystem(); renderPills(); });
   on('approval', handleApproval);
+  on('threads', (list) => {
+    S.state.threads = list;
+    if (S.threadId && !list.some((t) => t.id === S.threadId) && !S.busy) { setThread(''); renderHistory(); }
+    renderThreads();
+  });
+  on('thread', (t) => {
+    const i = S.state.threads.findIndex((x) => x.id === t.id);
+    i >= 0 ? Object.assign(S.state.threads[i], t) : S.state.threads.unshift(t);
+    S.state.threads.sort((a, b) => b.updatedAt - a.updatedAt);
+    renderThreads();
+    // Another device added to the conversation on screen: show it live.
+    if (t.id === S.threadId && !S.busy && t.count !== S.history.length) loadThread(t.id).then(renderHistory);
+  });
   on('command', runCommand);
 }
 
@@ -106,7 +120,7 @@ async function refresh() { S.state = await api('/api/state'); renderAll(); }
 // ================= rendering =================
 function renderAll() {
   renderPills(); renderProviders(); renderAgents(); renderSelects(); renderMissions(); renderDevices(); renderSystem();
-  renderMode(); renderHistory();
+  renderMode(); renderHistory(); renderThreads();
   S.state.approvals.forEach((a) => handleApproval({ ...a, state: 'pending' }));
   $('#mem-count').textContent = S.state.memory;
 }
@@ -223,9 +237,72 @@ function renderSystem() {
   $('#t-speak').checked = S.speak;
   $('#t-wake').checked = S.wake;
   $('#t-screen').checked = !!S.wakeLock;
+  $('#t-push').checked = !!S.state.pushEnabled;
+  renderSecurity();
   if (!S.busy) S.energy = 0.15 + Math.min(0.5, t.activeMissions * 0.15);
   $('#core-sub').textContent = t.activeMissions ? `${t.activeMissions} mission${t.activeMissions > 1 ? 's' : ''} in progress` : 'all systems nominal';
 }
+
+// ================= conversations (shared across devices) =================
+function setThread(id) { S.threadId = id; localStorage.thread = id; if (!id) S.history = []; }
+async function loadThread(id) {
+  if (!id) { S.history = []; return; }
+  try { S.history = (await api(`/api/threads/${id}`)).messages; }
+  catch { setThread(''); }
+}
+function renderThreads() {
+  const list = S.state.threads || [];
+  const ago = (t) => { const m = (Date.now() - t) / 60000; return m < 60 ? `${Math.max(1, Math.round(m))}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`; };
+  $('#thread-select').innerHTML = `<option value="">＋ New conversation</option>` + list.map((t) =>
+    `<option value="${esc(t.id)}" ${t.id === S.threadId ? 'selected' : ''}>${esc(t.title)} · ${ago(t.updatedAt)}</option>`).join('');
+  $('#delete-chat').classList.toggle('hidden', !S.threadId);
+}
+$('#thread-select').onchange = async (e) => {
+  if (S.busy) { e.target.value = S.threadId; return toast('Busy', 'Wait for the current answer or press Stop.'); }
+  setThread(e.target.value);
+  await loadThread(S.threadId);
+  renderHistory(); renderThreads();
+};
+$('#delete-chat').onclick = async () => {
+  if (!S.threadId || !confirm('Delete this conversation on all devices?')) return;
+  await api(`/api/threads/${S.threadId}`, { method: 'DELETE' });
+  setThread(''); renderHistory(); renderThreads();
+};
+
+function renderSecurity() {
+  const box = $('#insecure');
+  if (window.isSecureContext) return box.classList.add('hidden');
+  const url = S.state.publicUrl;
+  box.innerHTML = `⚠ This page is on plain HTTP, so the browser blocks push notifications, the microphone, screen wake lock and installing as an app.
+    ${url ? `Open the secure address instead: <a href="${esc(url)}">${esc(url)}</a>` : 'Set up HTTPS with Tailscale Serve (see the README), then pair this device again on the https:// address.'}`;
+  box.classList.remove('hidden');
+}
+
+// ================= push notifications =================
+const b64ToBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), (c) => c.charCodeAt(0));
+async function setPush(on) {
+  try {
+    if (!window.isSecureContext) throw new Error('Push needs HTTPS. See the warning above.');
+    if (!('PushManager' in window) || !('serviceWorker' in navigator)) {
+      const ios = /iPhone|iPad/.test(navigator.userAgent);
+      throw new Error(ios && !navigator.standalone ? 'On iPhone/iPad, first use Share → Add to Home Screen, then open NEXUS from the home screen.' : 'This browser does not support push notifications.');
+    }
+    const reg = await navigator.serviceWorker.ready;
+    if (on) {
+      if (await Notification.requestPermission() !== 'granted') throw new Error('Notification permission was not granted.');
+      const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(S.state.pushKey) });
+      await api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
+      S.state.pushEnabled = true;
+      api('/api/push/test', { method: 'POST' }).then(() => toast('Push', 'Test notification sent.')).catch((e) => toast('Push test failed', e.message));
+    } else {
+      await (await reg.pushManager.getSubscription())?.unsubscribe();
+      await api('/api/push/subscribe', { method: 'POST', body: { subscription: null } });
+      S.state.pushEnabled = false;
+    }
+  } catch (err) { toast('Push notifications', err.message); }
+  $('#t-push').checked = !!S.state.pushEnabled;
+}
+$('#t-push').onchange = (e) => setPush(e.target.checked);
 
 function renderMode() {
   $$('[data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === S.mode));
@@ -267,13 +344,12 @@ function renderHistory() {
     $('.body', el).innerHTML = md('**Command center online.** Choose a mode:\n\n- **Direct**: talk to any connected model.\n- **Agent**: an agent uses tools (files, web, shell with your approval, other models, other agents) to get things done.\n- **Council**: several models answer at once and a fusion model merges the best answer.\n\nLong jobs go in **Missions**: they run in the background, survive restarts, and notify every device when done.');
   }
   for (const m of S.history) {
-    const el = msgEl(m.role, m.role === 'user' ? 'You' : esc(m.meta || 'NEXUS'));
+    const el = msgEl(m.role, m.role === 'user' ? `You${m.from ? ' · ' + esc(m.from) : ''}` : esc(m.meta || 'NEXUS'));
     $('.body', el).innerHTML = m.role === 'user' ? esc(m.content).replace(/\n/g, '<br>') : md(m.content);
   }
   scrollLog();
 }
 
-function saveHistory() { localStorage.history = JSON.stringify(S.history.slice(-60)); }
 
 async function send(text) {
   text = text.trim();
@@ -282,9 +358,8 @@ async function send(text) {
   const model = $('#model-select').value;
   if (mode === 'council' && S.council.length < 2) return toast('Council', 'Pick at least two models above the console.');
   if (!S.history.length) $('#log').innerHTML = '';
-  S.history.push({ role: 'user', content: text });
-  saveHistory();
-  $('.body', msgEl('user', 'You')).innerHTML = esc(text).replace(/\n/g, '<br>');
+  S.history.push({ role: 'user', content: text, from: S.state.me.name });
+  $('.body', msgEl('user', `You · ${esc(S.state.me.name)}`)).innerHTML = esc(text).replace(/\n/g, '<br>');
   const agent = $('#agent-select').value;
   const meta = mode === 'agent' ? `${esc(agent)} · ${esc(model)}` : mode === 'council' ? `council · ${S.council.length} models → ${esc(model)}` : esc(model);
   const el = msgEl('assistant', meta);
@@ -300,7 +375,7 @@ async function send(text) {
     const r = await fetch('/api/chat', {
       method: 'POST', signal: ac.signal, credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-nexus': '1' },
-      body: JSON.stringify({ mode, model, agent, models: S.council, messages: S.history.map(({ role, content }) => ({ role, content })) }),
+      body: JSON.stringify({ mode, model, agent, models: S.council, threadId: S.threadId, text }),
     });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
@@ -315,7 +390,8 @@ async function send(text) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         if (!line) continue;
         const e = JSON.parse(line);
-        if (e.type === 'token') { answer += e.text; pulse(0.25); if (performance.now() - rendered > 60) paint(); }
+        if (e.type === 'thread') { if (e.id !== S.threadId) { setThread(e.id); S.history = [{ role: 'user', content: text }]; } }
+        else if (e.type === 'token') { answer += e.text; pulse(0.25); if (performance.now() - rendered > 60) paint(); }
         else if (e.type === 'step' && e.step > 1) { answer += '\n\n'; }
         else if (e.type === 'tool') {
           const t = document.createElement('div'); t.className = 'trace tool';
@@ -344,11 +420,10 @@ async function send(text) {
     answer = answer.replace(/```action[\s\S]*?```/g, '').trim();
     paint();
     S.history.push({ role: 'assistant', content: answer, meta });
-    saveHistory();
     if (S.speak) speak(answer);
   } catch (err) {
-    if (err.name === 'AbortError') { body.innerHTML = md(answer + '\n\n*[stopped]*'); if (answer) { S.history.push({ role: 'assistant', content: answer, meta }); saveHistory(); } }
-    else { el.classList.add('err'); body.textContent = `⚠ ${err.message}`; S.history.pop(); saveHistory(); }
+    if (err.name === 'AbortError') { body.innerHTML = md(answer + '\n\n*[stopped]*'); if (answer) S.history.push({ role: 'assistant', content: answer, meta }); else S.history.pop(); }
+    else { el.classList.add('err'); body.textContent = `⚠ ${err.message}`; S.history.pop(); }
   } finally {
     body.classList.remove('cursor');
     S.busy = null;
@@ -369,7 +444,7 @@ $('#prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.sh
 const autosize = () => { const p = $('#prompt'); p.style.height = 'auto'; p.style.height = Math.min(200, p.scrollHeight) + 'px'; };
 $('#prompt').addEventListener('input', autosize);
 $('#stop').onclick = () => S.busy?.abort();
-$('#clear-chat').onclick = () => { S.history = []; saveHistory(); renderHistory(); };
+$('#clear-chat').onclick = () => { if (S.busy) return; setThread(''); renderHistory(); renderThreads(); };
 $$('[data-mode]').forEach((b) => b.onclick = () => { S.mode = localStorage.mode = b.dataset.mode; renderMode(); });
 $('#model-select').onchange = (e) => { localStorage.model = e.target.value; };
 $('#agent-select').onchange = (e) => { localStorage.agent = e.target.value; };
@@ -516,6 +591,8 @@ async function setScreenLock(on) {
     localStorage.screen = on ? '1' : '0';
   } catch (err) { toast('Screen wake lock', err.message || 'Not supported in this browser'); localStorage.screen = '0'; S.wakeLock = null; }
   $('#t-screen').checked = !!S.wakeLock;
+  $('#t-push').checked = !!S.state.pushEnabled;
+  renderSecurity();
 }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && localStorage.screen === '1') setScreenLock(true);

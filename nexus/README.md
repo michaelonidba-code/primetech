@@ -15,6 +15,8 @@ a live terminal. It keeps working on long jobs in the background, even while you
 | **Council mode** | Several models answer the same question in parallel, each in its own lane. A fusion model then merges them into one answer and points out where they disagree. |
 | **Missions** | Give NEXUS a goal. An agent works on it in cycles. After each cycle a reviewer model decides whether the goal is met, and if not, work continues. State is saved after every step, so missions **resume after a crash or reboot**. Failed cycles retry with backoff. Missions can repeat on a schedule ("every 60 minutes"). Every device is notified when one finishes. |
 | **Every device connected** | Laptop, phone and tablet sign in and appear on the Devices panel: online status, battery level, last seen. Ping a device, and approve or deny agent actions from whichever device is in your hand. NEXUS installs as an app (PWA) on iOS, Android, Mac, Windows and Linux. |
+| **Push notifications** | Mission results, approval requests and pings reach your phone even when NEXUS is closed (Web Push, built on Node's own crypto). On Android and desktop, approval notifications have **Approve** and **Deny** buttons. |
+| **Shared conversations** | Conversations are stored on your computer, not in one browser. Start one on the laptop, continue it on the phone, and each screen updates live. |
 | **Always on** | "Keep host awake" stops the computer from sleeping, using caffeinate, systemd-inhibit or SetThreadExecutionState. "Keep this screen on" holds a screen wake lock. Service files in `deploy/` start NEXUS at boot and restart it if it stops. |
 | **Voice** | Push-to-talk, an optional "Nexus …" wake word, and spoken answers, all built on the browser's speech engine. |
 
@@ -57,9 +59,21 @@ The terminal prints the URLs and your **access key**. Open the URL, paste the ke
 2. On the phone (same Wi-Fi), open the URL and enter the code.
 3. Use **Share → Add to Home Screen** to install it as an app.
 
-**Away from home:** install [Tailscale](https://tailscale.com) on the computer and the phone, then
-open `http://<computer-name>:7777`. This gives you a private, encrypted network without opening
-any ports to the internet. Do **not** port-forward NEXUS to the public internet.
+### HTTPS for your phone (recommended)
+
+Browsers only allow push notifications, the microphone, keeping the screen on and installing as an app on
+**HTTPS** pages, so on a plain `http://192.168…` address those features are switched off (NEXUS shows a warning).
+The simplest fix is [Tailscale](https://tailscale.com), free for personal use. It also works away from home, without
+opening any ports to the internet:
+
+1. Install Tailscale on the computer and the phone, and sign in to both with the same account.
+2. In the Tailscale admin console, under DNS, turn on **MagicDNS** and **HTTPS certificates**.
+3. On the computer: `tailscale serve --bg 7777`. It prints an address like `https://my-pc.tail1234.ts.net`.
+4. Put that address in `config/nexus.json` as `"publicUrl"` and restart NEXUS, so pairing codes point to it.
+   (The Windows installer does steps 3 and 4 for you.)
+5. Pair the phone on the `https://` address, add it to the home screen, then turn on **Push notifications** in System.
+
+Do **not** port-forward NEXUS to the public internet.
 
 ### Run it 24/7
 
@@ -94,7 +108,7 @@ Data lives in `data/` (agents, missions, devices, memory, access key). Agent fil
 
 * NEXUS is only as capable as the models you connect. It orchestrates them; it does not make any single model smarter.
 * It controls the computer it runs on, through the tools above. On a phone it can notify, ping and take commands. It cannot control other apps on the phone; iOS and Android do not allow that for web apps.
-* Notifications reach a device while NEXUS is open on it, including in a background tab. Closed-app push notifications are not implemented yet; they would need Web Push.
+* Push notifications need HTTPS (see above). On iPhone and iPad they work only after NEXUS is added to the home screen (iOS 16.4 or later), and iOS shows no Approve/Deny buttons: tapping opens the app.
 * Missions spend API credits on every cycle. Set `maxCycles` with your budget in mind.
 
 ## Develop
@@ -110,7 +124,9 @@ server/
   agents.js     model-agnostic tool loop, council fusion, default agents
   tools.js      sandboxed tools (files, web, shell with approval, memory, delegation, notify)
   missions.js   persistent mission scheduler with review, retry and repeat
-  devices.js    devices, pairing, approvals, broadcast
+  devices.js    devices, pairing, approvals, broadcast, push fallback
+  push.js       Web Push: VAPID signing and aes128gcm encryption
+  threads.js    conversations shared by all devices
   keepawake.js  OS-level sleep prevention
 public/         the web app (no build step): HUD, console, missions, devices, voice
 deploy/         always-on service files for Linux, macOS and Windows
