@@ -12,7 +12,15 @@
 2. **The current diversion pilot reaches about 2% of that.** The city's 911 Behavioral Health Diversion pilot logged 2,330 calls from June 2021 to April 2026, about 500 a year. In 46% of them police and/or fire were still sent ("co-notification"). A mobile crisis team went out on only 163 (7%).
 3. **79% of eligible calls arrive between 08:00 and midnight, and they come in evenly across all seven days.** They peak at 15:00–17:00, at about 4.3 calls an hour. That supports a 7-day, 08:00–24:00 first phase. The SOP had assumed 07:00–23:00.
 4. **Most eligible calls are low priority.** BPD coded 76% of them "Low" and 24% "Medium"; under 1% were "High". Every "Behavior Crisis" call was coded "Medium".
-5. **The Consent Decree's diversion requirement is mainly in Paragraphs 98 and 114, not 97.** Paragraph 97 requires the City and the Collaborative Planning and Implementation Committee (CPIC) to assess gaps in the behavioral health service system. The job description cites only Paragraph 97. The SOP now cites all the relevant paragraphs (below).
+5. **The job description is right to cite Paragraph 97.** As filed in 2017, Paragraph 97 required a gap assessment. A City–DOJ agreement filed 25 September 2023 (ECF No. 643) turned it into specific duties:
+   - a **24/7 911 diversion program**,
+   - mobile crisis teams that reach people **face to face within one hour on average**,
+   - a **public dashboard**,
+   - **semiannual random audits** of behavioral health 911 records,
+   - 24/7 homeless outreach, and
+   - an MOU among the City, BPD, BCFD and BHSB.
+
+   Paragraphs 98 and 114 set the matching duties for police ("least police-involved response"). On 1 December 2026 the Monitor found BPD in initial compliance with all the provisions within its control. The City's own Paragraph 97 assessment is still to come.
 6. **The public 911 data leaves gaps.**
    - Suicide and psychiatric call codes that appear in the pilot data ("ATT SUICIDE", "SUICIDE THREAT", "PSYCH ALERT", "SUIC ALERT") do not appear in the public calls-for-service data. So the public data undercounts behavioral health calls.
    - The public data has no dispatch or arrival times, so it can't support response-time targets.
@@ -28,6 +36,9 @@
 | 911 Calls for Service 2026 (current year) | BPD / Open Baltimore | 2,066,595 | 1 Jan to 8 Dec 2026 |
 | 911 Behavioral Health Diversion | City / Open Baltimore | 2,330 | 16 Jun 2021 to 1 Apr 2026 |
 | Consent Decree, *U.S. v. Police Department of Baltimore City*, No. 1:17-cv-00099-JKB (D. Md., filed 12 Jan 2017) | U.S. DOJ | 227 pp. | Text as filed |
+| Notice of agreement on the City's Paragraph 97 obligations (ECF No. 643, with Exhibit A) | Monitor (bpdmonitor.com) | 9 pp. | Filed Sept 2023 |
+| Twelfth Semiannual Report | Monitor | — | July 2026 (posted Aug 2026) |
+| Second Compliance Review & Outcome Assessment: Behavioral Health / Crisis (ECF No. 947) | Monitor | 52 pp. | 1 Dec 2026 (covers Jan 2024 to June 2025) |
 
 **Notes on the data**
 - Call times are local wall-clock time.
@@ -193,7 +204,7 @@ From the decree as filed, Section VI, "Responding to and Interacting with People
 | Paragraph | What it requires (from the filed text) | Where the SOP uses it |
 |---|---|---|
 | **96** | BPD responds to people with behavioral health disabilities or in crisis in a way that respects civil rights, connects them to the behavioral health system, and decreases "inappropriate criminal justice involvement." | Purpose |
-| **97** | "The City will coordinate with the Collaborative Planning and Implementation Committee ('CPIC') to conduct an assessment to identify gaps in the behavioral health service system, recommend solutions, and assist with implementation…", including analysis of a sample of police interactions and gaps in crisis, housing, case management and substance use disorder (SUD) services. | Quality review and gap reporting (Section 11); Director's gap memos |
+| **97** | "The City will coordinate with the Collaborative Planning and Implementation Committee ('CPIC') to conduct an assessment to identify gaps in the behavioral health service system, recommend solutions, and assist with implementation…". **The 2023 agreement (ECF No. 643)** defines "assist with implementation" as seven duties: (1) a 24/7 911 diversion program, with 911 access to a behavioral health specialist, operator protocols and training, connection to non-BPD responders, 988 promotion and a public dashboard; (2) mobile crisis teams with peers, working toward 24/7 and face-to-face response on average within 1 hour; (3) peer support funding; (4) housing and 24/7 homeless outreach; (5) sentinel event review; (6) multi-agency QA/QI with semiannual random behavioral health CAD audits; (7) a revised City–BPD–BCFD–BHSB MOU. | The whole SOP: 24/7 diversion (Scope), ART as a non-BPD responder (Tier 1), Tier 0 and mobile crisis, QA audits (Section 11), dashboard (Section 9.4), MOHS and BHSB roles |
 | **98** | BPD's policy will set "a preference for the least police-involved response possible consistent with public safety"; except where an emergency petition is involved, BPD "will divert people with Behavioral Health Disabilities or in crisis to the Behavioral Health service system rather than jail or a hospital emergency room whenever appropriate." | Triage tiers; emergency-petition exclusion |
 | **99** | Crisis status can be identified from self-report, witnesses or informants to dispatch, prior knowledge, or observation. | Screening questions |
 | **110 / 119–120** | CIT officers available at all times and in all districts; an annual Crisis Intervention Plan that analyzes whether call-takers and dispatchers respond appropriately. | Tier 2 co-response with CIT officers; annual review |
@@ -201,7 +212,18 @@ From the decree as filed, Section VI, "Responding to and Interacting with People
 | **114** | Dispatch protocols are revised with input from the CPIC, the Monitor and DOJ; "calls related to crises that do not necessitate a police response will be sent to other crisis services, such as a Mobile Crisis Team." When police are needed, dispatchers make "all reasonable efforts" to send a CIT officer. | Core legal basis for diverting calls to the team and to 988 |
 | **121–122** | Collect, analyze and report behavioral health / crisis status data, including on calls for service. | Documentation fields and KPIs |
 
-**Still to verify:** these quotes are from the decree as filed in 2017. The Law Department must confirm whether any paragraph has since been modified, found in compliance, or terminated, and which deliverables the Monitor has approved.
+**Where compliance stands (Monitor):**
+- **Police (Section VI, the parts within BPD's control):** initial compliance with all provisions (ECF No. 947, 1 Dec 2026).
+  - 27% of patrol officers are CIT-trained, against a 20% need.
+  - In sampled behavioral health incidents, 66–75% ended in an emergency petition and about 4% in arrest.
+  - EMS co-responded on 50–61%; a mobile crisis team on 0–4.3%; 2–9% ended in a community referral.
+- **City (Para. 97):** a separate assessment is pending.
+  - The July 2026 report says behavioral health 911 calls fell when 988 was promoted but are now rising again, while 988 calls keep growing.
+  - The City has added clinicians at the 911 center.
+  - Mobile crisis teams sometimes miss their response-time target.
+  - 24/7 homeless outreach with a dedicated line for officers is being set up.
+
+**Still to verify:** the decree quotes are from the decree as filed in 2017. The Law Department must confirm whether any paragraph has since been modified, found in compliance, or terminated, and which deliverables the Monitor has approved.
 
 ## 6. Law enforcement and partner agencies
 
