@@ -26,7 +26,7 @@ a live terminal. It keeps working on long jobs in the background, even while you
 2. Open the `nexus` folder and double-click **`Install-NEXUS.bat`**.
 3. Follow the prompts. The installer:
    * installs Node.js if it is missing (using winget);
-   * asks for your API keys and saves them as Windows user environment variables (press Enter to skip any);
+   * asks for API keys for Claude, OpenAI, Gemini, OpenRouter, Groq, DeepSeek, xAI and Mistral, showing where to get each one, and saves them as Windows user environment variables (press Enter to skip any; run it again later to add or replace keys);
    * asks whether to keep the PC awake and whether to start NEXUS at every sign-in;
    * prints the access key, copies it to your clipboard, and opens NEXUS in your browser.
 4. Paste the key, name the device, and you're in.
@@ -43,7 +43,8 @@ Requires Node.js 20+.
 ```bash
 cd nexus
 npm install
-export ANTHROPIC_API_KEY=...        # and/or OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY
+export ANTHROPIC_API_KEY=...        # and/or OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY,
+                                    #        DEEPSEEK_API_KEY, XAI_API_KEY, MISTRAL_API_KEY
 npm start
 ```
 
@@ -119,6 +120,24 @@ Do **not** port-forward NEXUS to the public internet.
 
 To keep the machine from sleeping from the moment NEXUS starts, set `"keepAwake": { "onStart": true }`.
 On a laptop, also keep it plugged in. Closing the lid still sleeps most laptops unless the OS is set to stay awake with the lid closed.
+
+## Where to get API keys
+
+One key is enough to start. Each is billed to your own account with that company.
+
+| Model family | Create a key at | Variable |
+|---|---|---|
+| Claude (Anthropic) | https://console.anthropic.com/settings/keys | `ANTHROPIC_API_KEY` |
+| OpenAI (GPT) | https://platform.openai.com/api-keys | `OPENAI_API_KEY` |
+| Google Gemini (free tier) | https://aistudio.google.com/apikey | `GEMINI_API_KEY` |
+| OpenRouter (many models, one key) | https://openrouter.ai/keys | `OPENROUTER_API_KEY` |
+| Groq (free tier) | https://console.groq.com/keys | `GROQ_API_KEY` |
+| DeepSeek | https://platform.deepseek.com/api_keys | `DEEPSEEK_API_KEY` |
+| xAI (Grok) | https://console.x.ai | `XAI_API_KEY` |
+| Mistral | https://console.mistral.ai/api-keys | `MISTRAL_API_KEY` |
+| Ollama / LM Studio (on your own PC) | https://ollama.com, https://lmstudio.ai | none |
+
+Restart NEXUS after adding a key. Connected providers show **ready** in the Neural Links panel.
 
 ## Configure
 

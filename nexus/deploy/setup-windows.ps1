@@ -44,21 +44,33 @@ if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
 
 # 3. API keys, stored as your Windows user environment variables (never in this folder)
 Write-Host ""
-Write-Host "API keys connect NEXUS to online models. Press Enter to skip any you don't have." -ForegroundColor Cyan
+Write-Host "API keys connect NEXUS to online models. One is enough to start; press Enter to skip any you don't have." -ForegroundColor Cyan
+Write-Host "Your typing is hidden. Keys are saved only in your Windows user settings."
 Write-Host "(Free local models: install Ollama from https://ollama.com; NEXUS finds it automatically.)"
 $providers = @(
-  @('ANTHROPIC_API_KEY', 'Claude (Anthropic)'),
-  @('OPENAI_API_KEY', 'OpenAI'),
-  @('GEMINI_API_KEY', 'Google Gemini'),
-  @('OPENROUTER_API_KEY', 'OpenRouter')
+  @('ANTHROPIC_API_KEY',  'Claude (Anthropic)',   'https://console.anthropic.com/settings/keys'),
+  @('OPENAI_API_KEY',     'OpenAI (GPT)',         'https://platform.openai.com/api-keys'),
+  @('GEMINI_API_KEY',     'Google Gemini',        'https://aistudio.google.com/apikey'),
+  @('OPENROUTER_API_KEY', 'OpenRouter',           'https://openrouter.ai/keys'),
+  @('GROQ_API_KEY',       'Groq',                 'https://console.groq.com/keys'),
+  @('DEEPSEEK_API_KEY',   'DeepSeek',             'https://platform.deepseek.com/api_keys'),
+  @('XAI_API_KEY',        'xAI (Grok)',           'https://console.x.ai'),
+  @('MISTRAL_API_KEY',    'Mistral',              'https://console.mistral.ai/api-keys')
 )
+$replace = $false
+if ($providers | Where-Object { [Environment]::GetEnvironmentVariable($_[0], 'User') }) {
+  $replace = Ask "Some keys are already saved. Replace any of them (y/N)?" 'N'
+}
 foreach ($p in $providers) {
-  $name = $p[0]; $label = $p[1]
-  if ([Environment]::GetEnvironmentVariable($name, 'User')) {
+  $name = $p[0]; $label = $p[1]; $url = $p[2]
+  if ([Environment]::GetEnvironmentVariable($name, 'User') -and -not $replace) {
     Write-Host "  $label key: already set" -ForegroundColor Green
     continue
   }
-  $secure = Read-Host "  $label key" -AsSecureString
+  Write-Host ""
+  Write-Host "  $label - get a key at $url" -ForegroundColor DarkGray
+  $prompt = if ([Environment]::GetEnvironmentVariable($name, 'User')) { "  $label key (Enter keeps the current one)" } else { "  $label key" }
+  $secure = Read-Host $prompt -AsSecureString
   $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
   try { $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
   if ($plain) {
