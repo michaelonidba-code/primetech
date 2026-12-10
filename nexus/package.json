@@ -1,0 +1,15 @@
+{
+  "name": "nexus-command",
+  "version": "1.0.0",
+  "description": "NEXUS: a self-hosted command center that connects your AI models, agents and devices",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0"
+  }
+}

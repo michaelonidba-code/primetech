@@ -1,0 +1,19 @@
+# Linux: run NEXUS at boot and restart it if it ever stops.
+#   1. Edit WorkingDirectory and the key lines below.
+#   2. mkdir -p ~/.config/systemd/user && cp deploy/nexus.service ~/.config/systemd/user/
+#   3. systemctl --user daemon-reload && systemctl --user enable --now nexus
+#   4. loginctl enable-linger "$USER"     # keeps it running when you are logged out
+[Unit]
+Description=NEXUS AI command center
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/primetech/nexus
+ExecStart=/usr/bin/env node server/index.js
+Restart=always
+RestartSec=5
+# Put keys in a file only you can read (chmod 600), one KEY=value per line:
+EnvironmentFile=-%h/.config/nexus.env
+
+[Install]
+WantedBy=default.target

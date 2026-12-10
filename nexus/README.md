@@ -1,0 +1,167 @@
+# NEXUS: personal AI command center
+
+NEXUS is a self-hosted command center that runs on your own computer. It connects all your AI
+models and agents in one place. Every device you own (laptop, phone, tablet) connects to it as
+a live terminal. It keeps working on long jobs in the background, even while you are away.
+
+![Desktop](docs/desktop.png)
+
+## What it does
+
+| Capability | How |
+|---|---|
+| **One console for every model** | Claude (Anthropic SDK), OpenAI, Gemini, OpenRouter, Groq, DeepSeek, xAI, Mistral, any OpenAI-compatible server, and local models through **Ollama** and **LM Studio**. Responses stream token by token. Models are discovered automatically from each provider. |
+| **Agents with tools** | Agents read and write files in a sandboxed workspace, fetch web pages, run shell commands (each one approved by you), ask other models for second opinions, delegate to other agents, and use persistent memory. The tool protocol works with every provider, local models included. Create your own agents in the UI. |
+| **Council mode** | Several models answer the same question in parallel, each in its own lane. A fusion model then merges them into one answer and points out where they disagree. |
+| **Missions** | Give NEXUS a goal. An agent works on it in cycles. After each cycle a reviewer model decides whether the goal is met, and if not, work continues. State is saved after every step, so missions **resume after a crash or reboot**. Failed cycles retry with backoff. Missions can repeat on a schedule ("every 60 minutes"). Every device is notified when one finishes. |
+| **Every device connected** | Laptop, phone and tablet sign in and appear on the Devices panel: online status, battery level, last seen. Ping a device, and approve or deny agent actions from whichever device is in your hand. NEXUS installs as an app (PWA) on iOS, Android, Mac, Windows and Linux. |
+| **Push notifications** | Mission results, approval requests and pings reach your phone even when NEXUS is closed (Web Push, built on Node's own crypto). On Android and desktop, approval notifications have **Approve** and **Deny** buttons. |
+| **Shared conversations** | Conversations are stored on your computer, not in one browser. Start one on the laptop, continue it on the phone, and each screen updates live. |
+| **Always on** | "Keep host awake" stops the computer from sleeping, using caffeinate, systemd-inhibit or SetThreadExecutionState. "Keep this screen on" holds a screen wake lock. Service files in `deploy/` start NEXUS at boot and restart it if it stops. |
+| **Voice** | Push-to-talk, an optional "Nexus …" wake word, and spoken answers, all built on the browser's speech engine. |
+
+## Install on Windows (easiest)
+
+1. Download this repository: on GitHub, **Code → Download ZIP**, then unzip it (for example to `Documents\primetech`).
+2. Open the `nexus` folder and double-click **`Install-NEXUS.bat`**.
+3. Follow the prompts. The installer:
+   * installs Node.js if it is missing (using winget);
+   * asks for your API keys and saves them as Windows user environment variables (press Enter to skip any);
+   * asks whether to keep the PC awake and whether to start NEXUS at every sign-in;
+   * prints the access key, copies it to your clipboard, and opens NEXUS in your browser.
+4. Paste the key, name the device, and you're in.
+
+If Windows SmartScreen warns about the file, choose **More info → Run anyway**: the script is plain text in `deploy\setup-windows.ps1`, and you can read it first.
+For your phone to connect over Wi-Fi, set your network to **Private** in Windows settings. The installer shows a one-line firewall command to run as Administrator.
+
+To remove auto-start, run `Unregister-ScheduledTask -TaskName NEXUS` in PowerShell.
+
+## Start (any OS)
+
+Requires Node.js 20+.
+
+```bash
+cd nexus
+npm install
+export ANTHROPIC_API_KEY=...        # and/or OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY
+npm start
+```
+
+The terminal prints the URLs and your **access key**. Open the URL, paste the key, and name the device.
+
+* **No keys yet?** The built-in `simulator` provider lets you try every feature offline.
+  Or install [Ollama](https://ollama.com), run `ollama pull llama3.2`, and NEXUS finds the model automatically.
+* **Claude without a key file:** if you have used `ant auth login`, the Anthropic SDK picks up that sign-in automatically.
+
+### Connect your phone
+
+1. On the laptop, go to **Devices → Pair new**. It shows a URL and a 6-digit code.
+2. On the phone (same Wi-Fi), open the URL and enter the code.
+3. Install it as an app:
+   * **Android (Chrome):** tap **Install app** in the System panel, or Chrome menu ⋮ → **Install app**.
+   * **iPhone / iPad:** tap **Add to Home Screen** in the System panel for the steps (Share → Add to Home Screen).
+
+### Android
+
+Installed from Chrome, NEXUS becomes a real Android app (a WebAPK): it has its own icon in the app drawer, opens full screen, and shows up in recent apps.
+
+* **Share into NEXUS:** in any app, tap Share → **NEXUS**. The text or link lands in the prompt, ready for you to say what to do with it.
+* **App shortcuts:** long-press the NEXUS icon for **Voice**, **New mission** and **Ops**.
+* **Back button** returns from Ops or Links to the Console, then leaves the app.
+* **Notifications** (over HTTPS) vibrate, and approvals have **Approve / Deny** buttons right in the notification shade.
+* Chrome only offers **Install app** over HTTPS or on `localhost`. Use Tailscale (next section) for the phone.
+
+**Run the NEXUS server on the phone itself (Termux).** Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid (the Play Store build is outdated), then:
+
+```sh
+pkg install git
+git clone https://github.com/michaelonidba-code/primetech && cd primetech/nexus
+bash deploy/termux-setup.sh
+```
+
+It installs Node, keeps the phone awake with `termux-wake-lock`, and can start NEXUS at boot (with the Termux:Boot app). Open `http://localhost:7777` in Chrome on the phone. Set Termux's battery use to **Unrestricted** in Android settings, or Android will stop it in the background. Keep-awake in NEXUS uses the Termux wake lock on Android.
+
+### iPhone and iPad
+
+Added to the Home Screen, NEXUS opens full screen with its own icon and launch screen, fits around the notch and home indicator, and keeps working when you switch apps (it reconnects as soon as you come back).
+
+* **Notifications** need iOS 16.4 or later, HTTPS (see below), and NEXUS opened from the Home Screen. Turn on **Push** in the System panel. iOS shows no Approve/Deny buttons on the notification: tap it to open NEXUS and decide there.
+* **Voice:** tap the mic. Spoken replies work once you have tapped Send or the mic once after opening the app (an iOS rule). The always-on "Nexus" wake word does not work on iPhone, because iOS stops background listening.
+* **Share into NEXUS and "Hey Siri":** iOS has no share target for web apps, so use a Shortcut. In the **Shortcuts** app, create a shortcut whose last action is **Open URLs**, set to:
+  * share sheet: `https://YOUR-NEXUS-ADDRESS/?share_text=` followed by the result of a **URL Encode** action on **Shortcut Input** (turn on **Show in Share Sheet**);
+  * Siri: `https://YOUR-NEXUS-ADDRESS/?action=voice`, named e.g. "Ask Nexus", or `?action=mission` for a new mission.
+* Screen wake lock works on iOS 16.4+ in Safari, and in Home Screen apps from iOS 18.4.
+* There is no App Store app, and an iPhone cannot run the NEXUS server itself: it connects to NEXUS running on your computer (or an Android phone).
+
+### HTTPS for your phone (recommended)
+
+Browsers only allow push notifications, the microphone, keeping the screen on and installing as an app on
+**HTTPS** pages, so on a plain `http://192.168…` address those features are switched off (NEXUS shows a warning).
+The simplest fix is [Tailscale](https://tailscale.com), free for personal use. It also works away from home, without
+opening any ports to the internet:
+
+1. Install Tailscale on the computer and the phone, and sign in to both with the same account.
+2. In the Tailscale admin console, under DNS, turn on **MagicDNS** and **HTTPS certificates**.
+3. On the computer: `tailscale serve --bg 7777`. It prints an address like `https://my-pc.tail1234.ts.net`.
+4. Put that address in `config/nexus.json` as `"publicUrl"` and restart NEXUS, so pairing codes point to it.
+   (The Windows installer does steps 3 and 4 for you.)
+5. Pair the phone on the `https://` address, add it to the home screen, then turn on **Push notifications** in System.
+
+Do **not** port-forward NEXUS to the public internet.
+
+### Run it 24/7
+
+| OS | File | What it does |
+|---|---|---|
+| Linux | `deploy/nexus.service` | systemd user service with restart-on-failure; `loginctl enable-linger` keeps it running when you are logged out |
+| macOS | `deploy/com.nexus.command.plist` | launchd agent, starts at login, kept alive |
+| Windows | `deploy/install-windows.ps1` | scheduled task at sign-in with automatic restart |
+
+To keep the machine from sleeping from the moment NEXUS starts, set `"keepAwake": { "onStart": true }`.
+On a laptop, also keep it plugged in. Closing the lid still sleeps most laptops unless the OS is set to stay awake with the lid closed.
+
+## Configure
+
+Copy `config/nexus.example.json` to `config/nexus.json` and edit it. You can:
+
+* add any OpenAI-compatible endpoint as a provider (`"type": "openai"`, `baseUrl`, `apiKeyEnv`);
+* set `defaultModel` (format `provider:model`, e.g. `ollama:llama3.2`);
+* enable the shell tool (`tools.shell.enabled`). Each command still needs your approval unless you set `requireApproval: false`, which is not recommended;
+* tune mission concurrency, cycles and steps.
+
+Data lives in `data/` (agents, missions, devices, memory, access key). Agent file output goes to `workspace/`.
+
+## Security model
+
+* Every device has its own token, stored only as a hash, and can be revoked from the Devices panel. Pairing codes work once and expire after 10 minutes.
+* Cookies are `HttpOnly` and `SameSite=Strict`. Writes also need a custom header, so other websites cannot send commands to NEXUS. Login is rate-limited.
+* File tools cannot leave the workspace. The shell tool is off by default, and when on it asks for approval on your devices before every command.
+* API keys stay on the server. Browsers never see them.
+
+## Honest limits
+
+* NEXUS is only as capable as the models you connect. It orchestrates them; it does not make any single model smarter.
+* It controls the computer it runs on, through the tools above. On a phone it can notify, ping and take commands. It cannot control other apps on the phone; iOS and Android do not allow that for web apps. There is no Play Store APK: on Android, Chrome's install builds the app for you.
+* Push notifications need HTTPS (see above). On iPhone and iPad they work only after NEXUS is added to the home screen (iOS 16.4 or later), and iOS shows no Approve/Deny buttons: tapping opens the app.
+* Missions spend API credits on every cycle. Set `maxCycles` with your budget in mind.
+
+## Develop
+
+```bash
+npm test     # end-to-end tests against a live server, using the simulator (no keys needed)
+```
+
+```
+server/
+  index.js      HTTP server, auth, routes, live event stream
+  providers.js  streaming adapters: Anthropic SDK, OpenAI-compatible, Gemini, Ollama, simulator
+  agents.js     model-agnostic tool loop, council fusion, default agents
+  tools.js      sandboxed tools (files, web, shell with approval, memory, delegation, notify)
+  missions.js   persistent mission scheduler with review, retry and repeat
+  devices.js    devices, pairing, approvals, broadcast, push fallback
+  push.js       Web Push: VAPID signing and aes128gcm encryption
+  threads.js    conversations shared by all devices
+  keepawake.js  OS-level sleep prevention
+public/         the web app (no build step): HUD, console, missions, devices, voice
+deploy/         always-on service files for Linux, macOS and Windows
+```
