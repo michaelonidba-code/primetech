@@ -318,9 +318,9 @@ export function createNexus(cfg = loadConfig()) {
 }
 
 function telemetryNow(core) {
-  const cpus = os.cpus();
+  const cpus = os.cpus() || [];
   return {
-    host: os.hostname(), platform: os.platform(), cpus: cpus.length,
+    host: os.hostname(), platform: os.platform(), cpus: cpus.length || 1, // Android can report no CPUs
     load: os.loadavg()[0], memUsed: os.totalmem() - os.freemem(), memTotal: os.totalmem(),
     uptime: os.uptime(), activeMissions: core.missions.running.size,
     pendingApprovals: core.approvals.pending.size, time: Date.now(),
@@ -328,7 +328,9 @@ function telemetryNow(core) {
 }
 
 function lanUrls(port) {
-  return Object.values(os.networkInterfaces()).flat()
+  let ifaces = {};
+  try { ifaces = os.networkInterfaces(); } catch { /* Android/Termux may refuse this; fall back to none */ }
+  return Object.values(ifaces).flat()
     .filter((i) => i && i.family === 'IPv4' && !i.internal)
     .map((i) => `http://${i.address}:${port}`);
 }

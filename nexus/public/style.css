@@ -6,7 +6,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: radial-gradient(ellipse at 50% -10%, #0b2340 0%, var(--bg) 55%); color: var(--text);
+html, body { margin: 0; height: 100%; height: 100dvh; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; background: radial-gradient(ellipse at 50% -10%, #0b2340 0%, var(--bg) 55%); color: var(--text);
   font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
 .hidden { display: none !important; }
 .dim { color: var(--dim); } .small { font-size: 12px; }
@@ -62,7 +62,7 @@ label.mini { font-size: 11px; color: var(--dim); display: flex; flex-direction: 
 .error { color: var(--red); min-height: 1.2em; margin: 0; font-size: 13px; }
 
 /* app layout */
-.app { height: 100%; display: flex; flex-direction: column; position: relative; z-index: 1; }
+.app { height: 100%; height: 100dvh; display: flex; flex-direction: column; position: relative; z-index: 1; }
 .topbar { display: flex; align-items: center; gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: rgba(3, 8, 16, .7); backdrop-filter: blur(10px); }
 .logo { font-weight: 300; letter-spacing: .45em; font-size: 15px; display: flex; align-items: center; gap: 8px; }
 .logo-mark { color: var(--cyan); text-shadow: 0 0 12px var(--cyan); animation: pulse 2.4s ease-in-out infinite; }
@@ -176,6 +176,7 @@ dialog h2 { margin: 0; font-size: 12px; letter-spacing: .2em; text-transform: up
 /* responsive */
 @media (max-width: 1180px) { .layout { grid-template-columns: 260px minmax(0, 1fr) 300px; } }
 @media (max-width: 900px) {
+  .toasts { top: calc(58px + env(safe-area-inset-top)); bottom: auto; left: 12px; right: 12px; align-items: flex-end; }
   .layout { grid-template-columns: 1fr; padding: 10px; padding-bottom: 76px; }
   .col { display: none; } .col.show { display: flex; }
   .core-wrap { height: 150px; } .core-status { margin-top: 100px; }
@@ -188,5 +189,8 @@ dialog h2 { margin: 0; font-size: 12px; letter-spacing: .2em; text-transform: up
   .console-opts select { max-width: 150px; }
   #thread-select { max-width: 100%; flex-basis: 100%; }
   .msg { max-width: 100%; }
+  .icon-btn { min-width: 40px; min-height: 40px; }
+  .tab { padding: 8px 12px; }
+  input, select, textarea { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { *, .grid-bg { animation: none !important; transition: none !important; } }

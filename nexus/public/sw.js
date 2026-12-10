@@ -1,6 +1,7 @@
 // Caches the app shell so NEXUS opens instantly and installs as an app. API calls always go to the network.
-const CACHE = 'nexus-v2';
-const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/icon.svg', '/manifest.webmanifest'];
+const CACHE = 'nexus-v3';
+const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/icon.svg', '/manifest.webmanifest',
+  '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-192.png', '/icons/maskable-512.png', '/icons/badge-96.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
@@ -20,7 +21,9 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data?.text() }; }
-  const opts = { body: d.body || '', icon: '/icon.svg', badge: '/icon.svg', tag: d.approvalId || d.title || 'nexus', data: d, renotify: true };
+  // Android: `badge` is the small status-bar icon and must be a monochrome PNG; `icon` is the large one.
+  const opts = { body: d.body || '', icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', tag: d.approvalId || d.title || 'nexus',
+    data: d, renotify: true, vibrate: d.approvalId ? [200, 100, 200, 100, 200] : [120, 60, 120], timestamp: Date.now() };
   if (d.approvalId) {
     opts.requireInteraction = true;
     opts.actions = [{ action: 'approve', title: 'Approve' }, { action: 'deny', title: 'Deny' }];

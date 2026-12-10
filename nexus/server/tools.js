@@ -17,10 +17,10 @@ export const TOOLS = {
     desc: 'Host machine telemetry: OS, CPU, memory, load, uptime.',
     args: '{}',
     run: async () => {
-      const cpus = os.cpus();
+      const cpus = os.cpus() || [];
       return JSON.stringify({
         host: os.hostname(), platform: `${os.platform()} ${os.release()}`, arch: os.arch(),
-        cpu: `${cpus.length} x ${cpus[0]?.model}`, load: os.loadavg().map((n) => n.toFixed(2)),
+        cpu: cpus.length ? `${cpus.length} x ${cpus[0].model}` : 'unknown', load: os.loadavg().map((n) => n.toFixed(2)),
         memory: `${((os.totalmem() - os.freemem()) / 2 ** 30).toFixed(1)} / ${(os.totalmem() / 2 ** 30).toFixed(1)} GB`,
         uptimeHours: (os.uptime() / 3600).toFixed(1), time: new Date().toISOString(),
       }, null, 2);

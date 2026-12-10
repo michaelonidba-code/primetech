@@ -57,7 +57,29 @@ The terminal prints the URLs and your **access key**. Open the URL, paste the ke
 
 1. On the laptop, go to **Devices → Pair new**. It shows a URL and a 6-digit code.
 2. On the phone (same Wi-Fi), open the URL and enter the code.
-3. Use **Share → Add to Home Screen** to install it as an app.
+3. Install it as an app:
+   * **Android (Chrome):** tap **Install app** in the System panel, or Chrome menu ⋮ → **Install app**.
+   * **iPhone (Safari):** **Share → Add to Home Screen**.
+
+### Android
+
+Installed from Chrome, NEXUS becomes a real Android app (a WebAPK): it has its own icon in the app drawer, opens full screen, and shows up in recent apps.
+
+* **Share into NEXUS:** in any app, tap Share → **NEXUS**. The text or link lands in the prompt, ready for you to say what to do with it.
+* **App shortcuts:** long-press the NEXUS icon for **Voice**, **New mission** and **Ops**.
+* **Back button** returns from Ops or Links to the Console, then leaves the app.
+* **Notifications** (over HTTPS) vibrate, and approvals have **Approve / Deny** buttons right in the notification shade.
+* Chrome only offers **Install app** over HTTPS or on `localhost`. Use Tailscale (next section) for the phone.
+
+**Run the NEXUS server on the phone itself (Termux).** Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid (the Play Store build is outdated), then:
+
+```sh
+pkg install git
+git clone https://github.com/michaelonidba-code/primetech && cd primetech/nexus
+bash deploy/termux-setup.sh
+```
+
+It installs Node, keeps the phone awake with `termux-wake-lock`, and can start NEXUS at boot (with the Termux:Boot app). Open `http://localhost:7777` in Chrome on the phone. Set Termux's battery use to **Unrestricted** in Android settings, or Android will stop it in the background. Keep-awake in NEXUS uses the Termux wake lock on Android.
 
 ### HTTPS for your phone (recommended)
 
@@ -107,7 +129,7 @@ Data lives in `data/` (agents, missions, devices, memory, access key). Agent fil
 ## Honest limits
 
 * NEXUS is only as capable as the models you connect. It orchestrates them; it does not make any single model smarter.
-* It controls the computer it runs on, through the tools above. On a phone it can notify, ping and take commands. It cannot control other apps on the phone; iOS and Android do not allow that for web apps.
+* It controls the computer it runs on, through the tools above. On a phone it can notify, ping and take commands. It cannot control other apps on the phone; iOS and Android do not allow that for web apps. There is no Play Store APK: on Android, Chrome's install builds the app for you.
 * Push notifications need HTTPS (see above). On iPhone and iPad they work only after NEXUS is added to the home screen (iOS 16.4 or later), and iOS shows no Approve/Deny buttons: tapping opens the app.
 * Missions spend API credits on every cycle. Set `maxCycles` with your budget in mind.
 

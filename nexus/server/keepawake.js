@@ -3,14 +3,15 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 
 export class KeepAwake {
-  constructor(onChange = () => {}) { this.proc = null; this.error = ''; this.onChange = onChange; }
+  constructor(onChange = () => {}) { this.proc = null; this.termux = false; this.error = ''; this.onChange = onChange; }
 
-  get state() { return { active: !!this.proc, platform: os.platform(), error: this.error }; }
+  get state() { return { active: !!this.proc || this.termux, platform: os.platform(), error: this.error }; }
 
   enable() {
-    if (this.proc) return this.state;
+    if (this.proc || this.termux) return this.state;
     this.error = '';
     const plat = os.platform();
+    if (plat === 'android') return this.termuxLock(true); // Termux: one-shot commands from the Termux:API package
     let cmd, args;
     if (plat === 'darwin') {
       cmd = 'caffeinate'; args = ['-dimsu', '-w', String(process.pid)]; // ends automatically if NEXUS exits
@@ -38,7 +39,22 @@ export class KeepAwake {
     return this.state;
   }
 
+  // Android (Termux): termux-wake-lock holds a partial wake lock until termux-wake-unlock.
+  termuxLock(on) {
+    const cmd = on ? 'termux-wake-lock' : 'termux-wake-unlock';
+    const p = spawn(cmd, [], { stdio: 'ignore' });
+    p.on('error', (e) => {
+      this.termux = false;
+      this.error = `${cmd}: ${e.message} (run NEXUS inside the Termux app)`;
+      this.onChange(this.state);
+    });
+    this.termux = on;
+    this.onChange(this.state);
+    return this.state;
+  }
+
   disable() {
+    if (this.termux) return this.termuxLock(false);
     const p = this.proc;
     this.proc = null;
     p?.kill();

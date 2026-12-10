@@ -2,14 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#03060d">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>NEXUS Command Center</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="icon" href="/icons/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-180.png">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -145,7 +147,10 @@
           <label class="toggle"><input type="checkbox" id="t-wake"><span></span> Wake word "Nexus"</label>
         </div>
         <p class="dim small" id="awake-err"></p>
-        <button class="btn small ghost" id="logout">Disconnect this device</button>
+        <div class="row">
+          <button class="btn small primary hidden" id="install-app">Install app</button>
+          <button class="btn small ghost" id="logout">Disconnect this device</button>
+        </div>
       </section>
     </aside>
   </main>

@@ -47,6 +47,7 @@ async function boot() {
   setInterval(heartbeat, 30000);
   if (S.wake) startWakeWord();
   if (localStorage.screen === '1') setScreenLock(true);
+  runLaunchAction();
 }
 
 function showLogin() {
@@ -552,7 +553,7 @@ async function runCommand(c) {
   navigator.vibrate?.([80, 40, 80]);
   if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
     const reg = await navigator.serviceWorker?.getRegistration();
-    const opts = { body: c.body, icon: '/icon.svg', badge: '/icon.svg', tag: c.title };
+    const opts = { body: c.body, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', tag: c.title, vibrate: [120, 60, 120] };
     reg ? reg.showNotification(c.title || 'NEXUS', opts) : new Notification(c.title || 'NEXUS', opts);
   }
 }
@@ -660,12 +661,69 @@ function startWakeWord() {
 }
 function stopWakeWord() { const w = wakeRec; wakeRec = null; w?.abort(); }
 
-// ================= mobile nav & clock =================
-$$('.mobile-nav button').forEach((b) => b.onclick = () => {
-  $$('.mobile-nav button').forEach((x) => x.classList.toggle('active', x === b));
-  $$('.layout .col').forEach((c) => c.classList.toggle('show', c.dataset.view === b.dataset.go));
+// ================= mobile nav (Android back button moves between tabs) =================
+function goView(view, push = true) {
+  const cur = $('.mobile-nav button.active')?.dataset.go;
+  $$('.mobile-nav button').forEach((x) => x.classList.toggle('active', x.dataset.go === view));
+  $$('.layout .col').forEach((c) => c.classList.toggle('show', c.dataset.view === view));
+  if (push && view !== cur) {
+    // Console is the root: the back button returns there, and from there it leaves the app.
+    view === 'console' ? history.back() : cur === 'console' ? history.pushState({ view }, '') : history.replaceState({ view }, '');
+  }
+}
+$$('.mobile-nav button').forEach((b) => b.onclick = () => goView(b.dataset.go));
+window.addEventListener('popstate', (e) => {
+  if ($('#agent-dialog').open) { $('#agent-dialog').close(); return; }
+  goView(e.state?.view || 'console', false);
 });
 $('.col-center').classList.add('show');
+
+// ================= launch actions: share target, app-icon shortcuts =================
+(() => {
+  const q = new URLSearchParams(location.search);
+  const shared = ['share_title', 'share_text', 'share_url'].map((k) => q.get(k)).filter(Boolean);
+  const launch = { action: q.get('action'), view: q.get('view'), shared: shared.join('\n') };
+  if (launch.action || launch.view || launch.shared) sessionStorage.setItem('launch', JSON.stringify(launch));
+  if (location.search) history.replaceState(null, '', '/' + location.hash);
+})();
+function runLaunchAction() {
+  const raw = sessionStorage.getItem('launch');
+  if (!raw) return;
+  sessionStorage.removeItem('launch');
+  const l = JSON.parse(raw);
+  if (l.shared) {
+    goView('console', false);
+    const p = $('#prompt');
+    p.value = (p.value ? p.value + '\n' : '') + l.shared + '\n\n';
+    autosize(); p.focus();
+    toast('Shared into NEXUS', 'Add what you want done with it, then Send.');
+  } else if (l.action === 'voice') {
+    goView('console', false);
+    $('#mic').click();
+  } else if (l.action === 'mission') {
+    goView('ops');
+    $('#mission-form').classList.remove('hidden');
+    $('#m-goal').focus();
+  } else if (l.view === 'ops') {
+    goView('ops');
+  }
+}
+
+// ================= install as an app (Android Chrome, desktop Chrome/Edge) =================
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  $('#install-app').classList.remove('hidden');
+});
+$('#install-app').onclick = async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  $('#install-app').classList.add('hidden');
+};
+window.addEventListener('appinstalled', () => toast('Installed', 'NEXUS is now in your app drawer.'));
 setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString([], { hour12: false }); }, 1000);
 
 // ================= the core (animated reactor) =================
