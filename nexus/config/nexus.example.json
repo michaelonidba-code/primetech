@@ -7,9 +7,6 @@
     "anthropic": { "effort": "high" },
     "openai": { "models": ["your-openai-model-id"] },
     "ollama": { "baseUrl": "http://127.0.0.1:11434" },
-    "deepseek": { "type": "openai", "baseUrl": "https://api.deepseek.com/v1", "apiKeyEnv": "DEEPSEEK_API_KEY", "models": [] },
-    "xai": { "type": "openai", "baseUrl": "https://api.x.ai/v1", "apiKeyEnv": "XAI_API_KEY", "models": [] },
-    "mistral": { "type": "openai", "baseUrl": "https://api.mistral.ai/v1", "apiKeyEnv": "MISTRAL_API_KEY", "models": [] },
     "my-gpu-box": { "type": "openai", "baseUrl": "http://192.168.1.50:8000/v1", "local": true, "models": [] }
   },
 
