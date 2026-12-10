@@ -59,7 +59,7 @@ The terminal prints the URLs and your **access key**. Open the URL, paste the ke
 2. On the phone (same Wi-Fi), open the URL and enter the code.
 3. Install it as an app:
    * **Android (Chrome):** tap **Install app** in the System panel, or Chrome menu ⋮ → **Install app**.
-   * **iPhone (Safari):** **Share → Add to Home Screen**.
+   * **iPhone / iPad:** tap **Add to Home Screen** in the System panel for the steps (Share → Add to Home Screen).
 
 ### Android
 
@@ -80,6 +80,18 @@ bash deploy/termux-setup.sh
 ```
 
 It installs Node, keeps the phone awake with `termux-wake-lock`, and can start NEXUS at boot (with the Termux:Boot app). Open `http://localhost:7777` in Chrome on the phone. Set Termux's battery use to **Unrestricted** in Android settings, or Android will stop it in the background. Keep-awake in NEXUS uses the Termux wake lock on Android.
+
+### iPhone and iPad
+
+Added to the Home Screen, NEXUS opens full screen with its own icon and launch screen, fits around the notch and home indicator, and keeps working when you switch apps (it reconnects as soon as you come back).
+
+* **Notifications** need iOS 16.4 or later, HTTPS (see below), and NEXUS opened from the Home Screen. Turn on **Push** in the System panel. iOS shows no Approve/Deny buttons on the notification: tap it to open NEXUS and decide there.
+* **Voice:** tap the mic. Spoken replies work once you have tapped Send or the mic once after opening the app (an iOS rule). The always-on "Nexus" wake word does not work on iPhone, because iOS stops background listening.
+* **Share into NEXUS and "Hey Siri":** iOS has no share target for web apps, so use a Shortcut. In the **Shortcuts** app, create a shortcut whose last action is **Open URLs**, set to:
+  * share sheet: `https://YOUR-NEXUS-ADDRESS/?share_text=` followed by the result of a **URL Encode** action on **Shortcut Input** (turn on **Show in Share Sheet**);
+  * Siri: `https://YOUR-NEXUS-ADDRESS/?action=voice`, named e.g. "Ask Nexus", or `?action=mission` for a new mission.
+* Screen wake lock works on iOS 16.4+ in Safari, and in Home Screen apps from iOS 18.4.
+* There is no App Store app, and an iPhone cannot run the NEXUS server itself: it connects to NEXUS running on your computer (or an Android phone).
 
 ### HTTPS for your phone (recommended)
 

@@ -80,8 +80,10 @@ $('#login-form').onsubmit = async (e) => {
 };
 
 // ================= live events =================
+let es = null, hiddenAt = 0;
 function connectEvents() {
-  const es = new EventSource('/api/events');
+  es?.close();
+  es = new EventSource('/api/events');
   const pill = $('#pill-conn');
   es.onopen = () => { pill.textContent = 'LINKED'; pill.className = 'pill ok'; };
   es.onerror = () => { pill.textContent = 'RECONNECTING'; pill.className = 'pill warn'; };
@@ -285,8 +287,7 @@ async function setPush(on) {
   try {
     if (!window.isSecureContext) throw new Error('Push needs HTTPS. See the warning above.');
     if (!('PushManager' in window) || !('serviceWorker' in navigator)) {
-      const ios = /iPhone|iPad/.test(navigator.userAgent);
-      throw new Error(ios && !navigator.standalone ? 'On iPhone/iPad, first use Share → Add to Home Screen, then open NEXUS from the home screen.' : 'This browser does not support push notifications.');
+      throw new Error(IS_IOS && !IS_STANDALONE ? 'On iPhone/iPad, first use Share → Add to Home Screen, then open NEXUS from the home screen.' : 'This browser does not support push notifications.');
     }
     const reg = await navigator.serviceWorker.ready;
     if (on) {
@@ -440,7 +441,7 @@ function setBusy(on, label = '') {
 }
 function pulse(n) { S.energy = Math.min(1.4, S.energy + n * 0.2); }
 
-$('#prompt-form').onsubmit = (e) => { e.preventDefault(); const p = $('#prompt'); send(p.value); p.value = ''; autosize(); };
+$('#prompt-form').onsubmit = (e) => { e.preventDefault(); unlockSpeech(); const p = $('#prompt'); send(p.value); p.value = ''; autosize(); };
 $('#prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#prompt-form').requestSubmit(); } });
 const autosize = () => { const p = $('#prompt'); p.style.height = 'auto'; p.style.height = Math.min(200, p.scrollHeight) + 'px'; };
 $('#prompt').addEventListener('input', autosize);
@@ -596,11 +597,18 @@ async function setScreenLock(on) {
   renderSecurity();
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && localStorage.screen === '1') setScreenLock(true);
+  if (document.hidden) { hiddenAt = Date.now(); stopWakeWord(); } else {
+    if (localStorage.screen === '1') setScreenLock(true);
+    // iPhone (and Android) freeze background pages; after a while the live stream is silently gone.
+    if (S.state && (es?.readyState === EventSource.CLOSED || Date.now() - hiddenAt > 20000)) { connectEvents(); refresh().catch(() => {}); }
+    if (S.wake) startWakeWord();
+  }
   heartbeat();
 });
+// Back-forward cache (Safari) restores the page with a closed stream.
+window.addEventListener('pageshow', (e) => { if (e.persisted && S.state) { connectEvents(); refresh().catch(() => {}); } });
 $('#t-screen').onchange = (e) => setScreenLock(e.target.checked);
-$('#t-speak').onchange = (e) => { S.speak = e.target.checked; localStorage.speak = S.speak ? '1' : '0'; if (!S.speak) speechSynthesis.cancel(); };
+$('#t-speak').onchange = (e) => { S.speak = e.target.checked; localStorage.speak = S.speak ? '1' : '0'; speechUnlocked = false; S.speak ? unlockSpeech() : speechSynthesis.cancel(); };
 $('#t-wake').onchange = (e) => { S.wake = e.target.checked; localStorage.wake = S.wake ? '1' : '0'; S.wake ? startWakeWord() : stopWakeWord(); };
 $('#logout').onclick = async () => { if (!confirm('Disconnect and forget this device?')) return; await api('/api/logout', { method: 'POST' }); location.reload(); };
 
@@ -613,7 +621,17 @@ async function heartbeat() {
 
 // ================= voice =================
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, wakeRec = null;
+// iPadOS reports itself as a Mac; touch support tells them apart.
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_STANDALONE = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+let rec = null, wakeRec = null, wakeFails = 0;
+let speechUnlocked = false;
+function unlockSpeech() {
+  if (speechUnlocked || !S.speak || !('speechSynthesis' in window)) return;
+  speechUnlocked = true;
+  const u = new SpeechSynthesisUtterance(' '); u.volume = 0;
+  speechSynthesis.speak(u);
+}
 function speak(text) {
   if (!('speechSynthesis' in window)) return;
   speechSynthesis.cancel();
@@ -627,6 +645,7 @@ function speak(text) {
 $('#mic').onclick = () => {
   if (!SR) return toast('Voice', 'Speech recognition is not available in this browser. Try Chrome, Edge or Safari.');
   if (rec) { rec.stop(); return; }
+  unlockSpeech();
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
   stopWakeWord();
   rec = new SR(); rec.lang = navigator.language || 'en-US'; rec.interimResults = true; rec.continuous = false;
@@ -655,7 +674,17 @@ function startWakeWord() {
     if (!m) return;
     if (m[1]) send(m[1]); else { stopWakeWord(); $('#mic').click(); }
   };
-  wakeRec.onend = () => { const was = wakeRec; wakeRec = null; if (S.wake && was && !rec) setTimeout(startWakeWord, 400); };
+  const started = Date.now();
+  wakeRec.onend = () => {
+    const was = wakeRec; wakeRec = null;
+    if (!S.wake || !was || rec || document.hidden) return;
+    wakeFails = Date.now() - started < 3000 ? wakeFails + 1 : 0;
+    if (wakeFails >= 4) {
+      S.wake = false; localStorage.wake = '0'; wakeFails = 0; renderSystem();
+      return toast('Wake word', IS_IOS ? 'iPhone and iPad stop always-on listening. Tap the mic instead, or use the Siri shortcut in the README.' : 'This browser keeps stopping the microphone. Tap the mic instead.');
+    }
+    setTimeout(startWakeWord, 400 * 2 ** wakeFails);
+  };
   wakeRec.onerror = (e) => { if (e.error === 'not-allowed') { S.wake = false; localStorage.wake = '0'; renderSystem(); toast('Wake word', 'Microphone permission denied.'); } };
   try { wakeRec.start(); } catch { wakeRec = null; }
 }
@@ -677,6 +706,9 @@ window.addEventListener('popstate', (e) => {
   goView(e.state?.view || 'console', false);
 });
 $('.col-center').classList.add('show');
+const isField = (el) => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'range'].includes(el.type)) || el.tagName === 'SELECT');
+document.addEventListener('focusin', (e) => { if (isField(e.target)) document.body.classList.add('typing'); });
+document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('typing'); }, 50));
 
 // ================= launch actions: share target, app-icon shortcuts =================
 (() => {
@@ -716,7 +748,16 @@ window.addEventListener('beforeinstallprompt', (e) => {
   installPrompt = e;
   $('#install-app').classList.remove('hidden');
 });
+if (IS_IOS && !IS_STANDALONE) {
+  $('#install-app').textContent = 'Add to Home Screen';
+  $('#install-app').classList.remove('hidden');
+  if (!localStorage.iosHint) {
+    localStorage.iosHint = '1';
+    setTimeout(() => S.state && toast('Install NEXUS', 'Open Ops → Add to Home Screen for full screen and notifications.'), 1500);
+  }
+}
 $('#install-app').onclick = async () => {
+  if (IS_IOS && !installPrompt) return $('#ios-install').showModal();
   if (!installPrompt) return;
   installPrompt.prompt();
   await installPrompt.userChoice;
