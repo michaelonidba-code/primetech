@@ -20,6 +20,7 @@ import { Vault } from './vault.js';
 import { Skills } from './skills.js';
 import { Router } from './router.js';
 import { Voice, REALTIME_VOICES } from './voice.js';
+import { Today, activity } from './today.js';
 
 export function createGodEye(cfg = loadConfig()) {
   const bus = new EventEmitter();
@@ -61,11 +62,12 @@ export function createGodEye(cfg = loadConfig()) {
   core.missions = new Missions(core, new Store(path.join(cfg.dataDir, 'missions.json'), { missions: {} }));
   core.voice = new Voice(core);
   core.skills = new Skills(core, new Store(path.join(cfg.dataDir, 'skills.json'), { runs: [], schedules: {}, lastScheduled: {} }));
+  core.today = new Today(core);
   core.keepAwake = new KeepAwake((s) => bus.emit('keepawake', s));
   if (cfg.keepAwake.onStart) core.keepAwake.enable();
 
   // Fan bus events out to every connected device.
-  for (const ev of ['mission', 'missions', 'devices', 'approval', 'keepawake', 'agents', 'thread', 'threads', 'skills', 'settings']) {
+  for (const ev of ['mission', 'missions', 'devices', 'approval', 'keepawake', 'agents', 'thread', 'threads', 'skills', 'settings', 'today']) {
     bus.on(ev, (data) => core.devices.broadcast(ev, data));
   }
   const telemetry = setInterval(() => core.devices.broadcast('telemetry', telemetryNow(core)), 4000);
@@ -149,6 +151,8 @@ export function createGodEye(cfg = loadConfig()) {
     router: { small: cfg.router.small, big: cfg.router.big, smallNow: core.router.pick(2), bigNow: core.router.pick(3) },
     terminal: cfg.tools.terminal.enabled,
     voice: core.voice.status(),
+    today: core.today.get(),
+    activity: activity(core),
   }));
 
   route('GET', '/api/events', async (req, res) => {
@@ -406,6 +410,11 @@ export function createGodEye(cfg = loadConfig()) {
     if (audio.length < 200) return json(res, 400, { error: 'No audio received' });
     json(res, 200, { text: await core.voice.transcribe(audio, String(body.mime || 'audio/webm')) });
   });
+  // ---------- today: schedule, tasks and headlines from TODAY.md in the vault ----------
+  route('GET', '/api/today', async (req, res) => json(res, 200, { ...core.today.get(), activity: activity(core) }));
+  route('POST', '/api/today/task', async (req, res, body) => json(res, 200, core.today.add(body.text)));
+  route('POST', '/api/today/toggle', async (req, res, body) => json(res, 200, core.today.toggle(Number(body.line), String(body.text || ''))));
+
   // The voices saved in VoiceStudio, to choose which one GodEye speaks in.
   route('GET', '/api/voice/studio/voices', async (req, res) => json(res, 200, await core.voice.studio.voices()));
   route('POST', '/api/voice/speak', async (req, res, body) => {
@@ -524,12 +533,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   core.server.listen(cfg.port, cfg.host, () => {
     const urls = [`http://localhost:${cfg.port}`, ...lanUrls(cfg.port)];
     console.log(`
-   ██████╗██╗      █████╗ ██╗   ██╗██████╗ ███████╗   ██████╗ ███████╗
-  ██╔════╝██║     ██╔══██╗██║   ██║██╔══██╗██╔════╝  ██╔═══██╗██╔════╝
-  ██║     ██║     ███████║██║   ██║██║  ██║█████╗    ██║   ██║███████╗
-  ██║     ██║     ██╔══██║██║   ██║██║  ██║██╔══╝    ██║   ██║╚════██║
-  ╚██████╗███████╗██║  ██║╚██████╔╝██████╔╝███████╗  ╚██████╔╝███████║
-   ╚═════╝╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚═════╝ ╚══════╝   ╚═════╝ ╚══════╝  online
+   ██████╗  ██████╗ ██████╗ ███████╗██╗   ██╗███████╗
+  ██╔════╝ ██╔═══██╗██╔══██╗██╔════╝╚██╗ ██╔╝██╔════╝
+  ██║  ███╗██║   ██║██║  ██║█████╗   ╚████╔╝ █████╗
+  ██║   ██║██║   ██║██║  ██║██╔══╝    ╚██╔╝  ██╔══╝
+  ╚██████╔╝╚██████╔╝██████╔╝███████╗   ██║   ███████╗
+   ╚═════╝  ╚═════╝ ╚═════╝ ╚══════╝   ╚═╝   ╚══════╝  online
 
   Open:        ${[...(cfg.publicUrl ? [cfg.publicUrl + '  (HTTPS, for phones)'] : []), ...urls].join('\n               ')}
   Access key:  ${core.ownerToken()}
