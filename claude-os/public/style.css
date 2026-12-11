@@ -270,3 +270,4 @@ dialog.wide { width: min(760px, 96vw); }
   .prompt { gap: 6px; }
   .prompt textarea::placeholder { font-size: 15px; }
 }
+#voice-line .warn { color: var(--amber); }

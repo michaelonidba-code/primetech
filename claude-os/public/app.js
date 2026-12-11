@@ -884,10 +884,11 @@ function unlockSpeech() {
 }
 function speak(text) { speakAsync(text).catch((e) => toast('Voice', e.message)); }
 let ttsAudio = null;
-/** Speak text and resolve when done: Kokoro (or another TTS server) in local voice mode, otherwise the browser's voice. */
+/** Speak text and resolve when done: Kokoro (local mode) or VoiceStudio's cloned voice, otherwise the browser's voice. */
 async function speakAsync(text) {
   if (!text) return;
-  if (S.state?.voice?.mode === 'local' && S.state.voice.localReady) {
+  const vm = S.state?.voice?.mode;
+  if ((vm === 'local' && S.state.voice.localReady) || vm === 'voicestudio') {
     const r = await fetch('/api/voice/speak', { method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-nexus': '1' }, body: JSON.stringify({ text }) });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
@@ -923,11 +924,15 @@ function renderVoice() {
   $('#voice-mode').value = v.mode;
   $('#voice-name').innerHTML = v.voices.map((n) => `<option ${n === v.voice ? 'selected' : ''}>${esc(n)}</option>`).join('');
   $('#voice-name-wrap').classList.toggle('hidden', v.mode !== 'realtime');
+  $('#voice-profile-wrap').classList.toggle('hidden', v.mode !== 'voicestudio');
+  if (v.mode === 'voicestudio') loadStudioVoices();
   $('#voice-line').innerHTML = v.mode === 'realtime'
     ? (v.realtimeReady ? `Ready: ${esc(v.model)}, voice ${esc(v.voice)}. Tap LIVE and talk; interrupt any time. It can run your skills, read their outputs, search your notes and hand hard questions to Claude. Billed by OpenAI per minute.`
       : `Needs <code>${esc(v.realtimeKeyEnv)}</code> (an OpenAI API key) on the Claude OS computer. The installer asks for it.`)
     : v.mode === 'local'
       ? `Speech-to-text: <code>${esc(v.stt || 'not set')}</code><br>Text-to-speech: <code>${esc(v.tts || 'not set')}</code><br>Tap LIVE and talk; it answers when you pause. Answers to typed messages use this voice too when "Speak answers" is on.`
+      : v.mode === 'voicestudio'
+        ? `Speaks in your VoiceStudio voice (<code>${esc(v.studio.url)}</code>)${v.studio.listens ? ' and listens through VoiceStudio' : `; listens through <code>${esc(v.stt || 'not set')}</code>`}. Keep the VoiceStudio app open on the Claude OS computer. Tap LIVE and talk; it answers when you pause. Answers to typed messages use this voice too when "Speak answers" is on.`
       : 'Uses the browser\'s own speech. Tap 🎙 to talk, or turn on the wake word. Pick another mode for hands-free live voice.';
   const btn = $('#live');
   btn.classList.toggle('on', LIVE.on);
@@ -939,12 +944,31 @@ async function setVoice(body) {
 }
 $('#voice-mode').onchange = (e) => { if (LIVE.on) stopLive(); setVoice({ voiceMode: e.target.value }); };
 $('#voice-name').onchange = (e) => setVoice({ voiceName: e.target.value });
+$('#voice-profile').onchange = (e) => setVoice({ voiceProfile: e.target.value });
+let studioVoices = null; // null = not loaded yet
+async function loadStudioVoices(force) {
+  const sel = $('#voice-profile');
+  const fill = () => {
+    const cur = S.state.voice.studio.profileId;
+    const opts = [`<option value="">VoiceStudio's choice (bound or default voice)</option>`,
+      ...(studioVoices || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.kind ? ` · ${esc(p.kind)}` : ''}</option>`)];
+    if (cur && !(studioVoices || []).some((p) => p.id === cur)) opts.push(`<option value="${esc(cur)}">${esc(cur)}</option>`);
+    sel.innerHTML = opts.join('');
+    sel.value = cur || '';
+  };
+  if (studioVoices && !force) return fill();
+  studioVoices = [];
+  fill();
+  try { studioVoices = await api('/api/voice/studio/voices'); }
+  catch (err) { studioVoices = null; $('#voice-line').innerHTML += `<br><span class="warn">VoiceStudio: ${esc(err.message)}</span>`; return; }
+  fill();
+}
 $('#live').onclick = () => (LIVE.on ? stopLive() : startLive());
 
 async function startLive() {
   const v = S.state.voice;
   if (v.mode === 'browser') {
-    toast('Live voice', 'Choose OpenAI Realtime or Whisper + Kokoro in Ops → Voice for hands-free talk. Using push-to-talk now.');
+    toast('Live voice', 'Choose OpenAI Realtime, Whisper + Kokoro or VoiceStudio in Ops → Voice for hands-free talk. Using push-to-talk now.');
     return $('#mic').click();
   }
   if (!navigator.mediaDevices?.getUserMedia) return toast('Live voice', 'The microphone needs HTTPS. Open Claude OS through its https:// address (see README: HTTPS for your phone).');
@@ -1074,7 +1098,8 @@ async function onRealtimeEvent(e, dc) {
 }
 
 async function startLocalLive() {
-  if (!S.state.voice.localReady) throw new Error('Set the speech-to-text and text-to-speech servers in config/claude-os.json (voice.local).');
+  const v = S.state.voice;
+  if (v.mode === 'local' && !v.localReady) throw new Error('Set the speech-to-text and text-to-speech servers in config/claude-os.json (voice.local).');
   if (!window.MediaRecorder) throw new Error('This browser cannot record audio.');
   const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   LIVE.stopFns.push(() => mic.getTracks().forEach((t) => t.stop()));

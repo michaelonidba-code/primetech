@@ -4,8 +4,11 @@
 //    Claude OS through function tools (run a skill, search the vault, ask an agent), handled by tool() below.
 //  - "local": turn-based. Speech-to-text and text-to-speech through OpenAI-compatible endpoints, for example
 //    a local Whisper server and Kokoro (or OpenAI's hosted ones). Audio goes browser -> this server -> those servers.
+//  - "voicestudio": turn-based like "local", but speaking in a voice cloned in the VoiceStudio app (and, by default,
+//    listening through VoiceStudio's own speech recognition), through its MCP server.
 import fs from 'node:fs';
 import { truncate } from './util.js';
+import { VoiceStudio } from './voicestudio.js';
 
 export const REALTIME_VOICES = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'];
 
@@ -24,7 +27,7 @@ const TOOLS = [
 const err = (msg, status) => Object.assign(new Error(msg), { status });
 
 export class Voice {
-  constructor(core) { this.core = core; }
+  constructor(core) { this.core = core; this.studio = new VoiceStudio(() => this.cfg.voicestudio); }
 
   get cfg() { return this.core.cfg.voice; }
   key(c) { return c.apiKey || (c.apiKeyEnv ? process.env[c.apiKeyEnv] : undefined); }
@@ -35,6 +38,7 @@ export class Voice {
       mode: this.cfg.mode, voice: rt.voice, voices: REALTIME_VOICES, model: rt.model,
       realtimeReady: !!this.key(rt), realtimeKeyEnv: rt.apiKeyEnv,
       localReady: !!(lo.sttUrl && lo.ttsUrl), stt: lo.sttUrl, tts: lo.ttsUrl,
+      studio: { url: this.cfg.voicestudio.url, profileId: this.cfg.voicestudio.profileId, listens: this.cfg.voicestudio.transcribe !== false },
     };
   }
 
@@ -115,6 +119,7 @@ export class Voice {
 
   // ---------- turn-based (local Whisper + Kokoro, or any OpenAI-compatible audio API) ----------
   async transcribe(audio, mime = 'audio/webm') {
+    if (this.cfg.mode === 'voicestudio' && this.cfg.voicestudio.transcribe !== false) return this.studio.transcribe(audio);
     const lo = this.cfg.local;
     if (!lo.sttUrl) throw err('Set voice.local.sttUrl in config/claude-os.json (a Whisper server).', 400);
     const ext = /mp4|m4a|aac/.test(mime) ? 'm4a' : /ogg/.test(mime) ? 'ogg' : /wav/.test(mime) ? 'wav' : 'webm';
@@ -132,8 +137,10 @@ export class Voice {
 
   async speech(text) {
     const lo = this.cfg.local;
-    if (!lo.ttsUrl) throw err('Set voice.local.ttsUrl in config/claude-os.json (for example Kokoro).', 400);
     const input = String(text || '').replace(/```[\s\S]*?```/g, ' (code omitted) ').replace(/[#*_`>|]/g, '').slice(0, 4000);
+    if (!input.trim()) throw err('Nothing to say.', 400);
+    if (this.cfg.mode === 'voicestudio') return this.studio.speech(input);
+    if (!lo.ttsUrl) throw err('Set voice.local.ttsUrl in config/claude-os.json (for example Kokoro).', 400);
     const key = lo.ttsApiKeyEnv && process.env[lo.ttsApiKeyEnv];
     const r = await fetch(`${lo.ttsUrl}/audio/speech`, {
       method: 'POST', signal: AbortSignal.timeout(90000),

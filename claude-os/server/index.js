@@ -37,6 +37,7 @@ export function createClaudeOS(cfg = loadConfig()) {
   if (core.settings.data.defaultModel) cfg.defaultModel = core.settings.data.defaultModel;
   if (core.settings.data.voiceMode) cfg.voice.mode = core.settings.data.voiceMode;
   if (core.settings.data.voiceName) cfg.voice.realtime.voice = core.settings.data.voiceName;
+  if (core.settings.data.voiceProfile !== undefined) cfg.voice.voicestudio.profileId = core.settings.data.voiceProfile;
   core.providers = new Providers(cfg);
   core.vault = new Vault(cfg);
   core.router = new Router(core);
@@ -350,12 +351,17 @@ export function createClaudeOS(cfg = loadConfig()) {
       cfg.defaultModel = core.settings.data.defaultModel = ref;
     }
     if (body.voiceMode !== undefined) {
-      if (!['browser', 'realtime', 'local'].includes(body.voiceMode)) return json(res, 400, { error: 'voiceMode must be browser, realtime or local' });
+      if (!['browser', 'realtime', 'local', 'voicestudio'].includes(body.voiceMode)) return json(res, 400, { error: 'voiceMode must be browser, realtime, local or voicestudio' });
       cfg.voice.mode = core.settings.data.voiceMode = body.voiceMode;
     }
     if (body.voiceName !== undefined) {
       if (!REALTIME_VOICES.includes(body.voiceName)) return json(res, 400, { error: `voiceName must be one of ${REALTIME_VOICES.join(', ')}` });
       cfg.voice.realtime.voice = core.settings.data.voiceName = body.voiceName;
+    }
+    if (body.voiceProfile !== undefined) { // a VoiceStudio voice profile id; empty = VoiceStudio's own choice
+      const id = String(body.voiceProfile);
+      if (id.length > 200 || /[\s/\\]/.test(id)) return json(res, 400, { error: 'voiceProfile is not a valid profile id' });
+      cfg.voice.voicestudio.profileId = core.settings.data.voiceProfile = id;
     }
     core.settings.save();
     bus.emit('settings', { defaultModel: cfg.defaultModel, voice: core.voice.status() });
@@ -379,6 +385,8 @@ export function createClaudeOS(cfg = loadConfig()) {
     if (audio.length < 200) return json(res, 400, { error: 'No audio received' });
     json(res, 200, { text: await core.voice.transcribe(audio, String(body.mime || 'audio/webm')) });
   });
+  // The voices saved in VoiceStudio, to choose which one Claude OS speaks in.
+  route('GET', '/api/voice/studio/voices', async (req, res) => json(res, 200, await core.voice.studio.voices()));
   route('POST', '/api/voice/speak', async (req, res, body) => {
     const a = await core.voice.speech(body.text);
     res.writeHead(200, { 'content-type': a.type, 'content-length': a.data.length, 'cache-control': 'no-store' });

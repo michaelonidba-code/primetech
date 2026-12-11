@@ -30,6 +30,7 @@ Claude OS follows the "AI operating system" design: a **skill backbone**, a **se
 |---|---|---|
 | **OpenAI Realtime** | Speech to speech, answers in about a second, and you can interrupt it. It can run your skills, read their outputs ("what's in my morning brief?"), search your notes, and hand harder requests to Claude OS's agents. Every exchange is saved to your second brain. | `OPENAI_API_KEY` on the Claude OS computer. Billed by OpenAI per minute of audio. |
 | **Whisper + Kokoro** | Hands-free and turn-based: it listens, sends what you said when you pause, answers through your chosen engine, and reads the answer aloud. Everything can stay on your computer. | A Whisper server and a Kokoro server (see below), or any OpenAI-compatible speech endpoints. |
+| **VoiceStudio** | Like Whisper + Kokoro, but it answers in a voice you cloned or designed in the [VoiceStudio](https://github.com/debpalash/VoiceStudio) app, and listens through VoiceStudio's own speech recognition. Pick the voice in Ops → Voice. | The VoiceStudio app open on the Claude OS computer (its MCP server at `http://127.0.0.1:3900/mcp/`). |
 | **Browser speech** | The free built-in option: push-to-talk, the "Hey Claude" wake word, and spoken answers. | Nothing. |
 
 The microphone needs HTTPS on phones (see "HTTPS for your phone"). The API key stays on the server: the browser gets a key that expires after 10 minutes.
@@ -202,6 +203,8 @@ Copy `config/claude-os.example.json` to `config/claude-os.json` and edit it. You
   To use OpenAI's hosted speech instead, set both URLs to `https://api.openai.com/v1`, `sttModel` to `gpt-4o-mini-transcribe`,
   `ttsModel` to `gpt-4o-mini-tts`, a voice such as `coral`, and `sttApiKeyEnv`/`ttsApiKeyEnv` to `OPENAI_API_KEY`.
   Any other text-to-speech server that speaks the OpenAI `/audio/speech` format works too, including voice-cloning tools that offer one;
+* point VoiceStudio mode somewhere else, or tune it: `"voice": { "voicestudio": { "url": "http://127.0.0.1:3900/mcp/", "profileId": "", "steps": 16, "transcribe": true } }`.
+  Claude OS connects as client `claude-os`, so you can also bind a voice to that client in VoiceStudio's MCP settings. `"transcribe": false` listens through `voice.local` instead;
 * change the realtime model or voice: `"voice": { "realtime": { "model": "gpt-realtime", "voice": "marin" } }`;
 * set the default engine (`defaultModel`): `auto`, `claude-code:default`, `codex:default`, or any `provider:model`. The engine switch in the app does the same and remembers it;
 * add any OpenAI-compatible endpoint as a provider (`"type": "openai"`, `baseUrl`, `apiKeyEnv`);
@@ -246,7 +249,7 @@ To use a skill you wrote for Claude Code, copy its folder into `vault/skills/`.
 * It controls the computer it runs on, through the tools above. On a phone it can notify, ping and take commands. It cannot control other apps on the phone; iOS and Android do not allow that for web apps. There is no Play Store APK: on Android, Chrome's install builds the app for you.
 * Push notifications need HTTPS (see above). On iPhone and iPad they work only after Claude OS is added to the home screen (iOS 16.4 or later), and iOS shows no Approve/Deny buttons: tapping opens the app.
 * Missions spend API credits on every cycle. Set `maxCycles` with your budget in mind. Scheduled skills spend credits every day they run.
-* Live voice with OpenAI Realtime is OpenAI's model, not Claude; it hands real work to your Claude OS engine through tools. Whisper + Kokoro is turn-based: you cannot interrupt it mid-answer.
+* Live voice with OpenAI Realtime is OpenAI's model, not Claude; it hands real work to your Claude OS engine through tools. Whisper + Kokoro and VoiceStudio are turn-based: you cannot interrupt them mid-answer. A cloned voice takes a few seconds per answer, longer without a GPU.
 * There is no Obsidian plugin; Claude OS and Obsidian share the vault folder instead.
 * Claude Code and Codex engines answer as a whole, not token by token, and need their command (`claude`, `codex`) installed and signed in on the Claude OS computer.
 
@@ -270,6 +273,7 @@ server/
   vault.js      second brain: Markdown vault layout, conversation export, search
   router.js     auto routing: saved output, small model, big model
   voice.js      live voice: OpenAI Realtime sessions and tools, Whisper/Kokoro speech
+  voicestudio.js VoiceStudio MCP client: cloned-voice speech and transcription
   keepawake.js  OS-level sleep prevention
 public/         the web app (no build step): HUD, console, missions, devices, voice
 deploy/         always-on service files for Linux, macOS and Windows

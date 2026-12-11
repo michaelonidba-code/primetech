@@ -10,6 +10,30 @@ import { loadConfig } from '../server/config.js';
 import { createClaudeOS } from '../server/index.js';
 
 let core, base, cookie, fake, fakeUrl;
+// A stand-in for VoiceStudio's MCP server (Streamable HTTP): sessions, tools/call, JSON and event-stream replies.
+const studio = { sessions: new Set(), calls: [] };
+function fakeStudio(req, res, body) {
+  const msg = JSON.parse(body);
+  if (msg.method === 'initialize') {
+    const sid = `s${studio.sessions.size + 1}`;
+    studio.sessions.add(sid);
+    res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': sid });
+    return res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'omnivoice' } } }));
+  }
+  if (!studio.sessions.has(req.headers['mcp-session-id'])) return res.writeHead(404).end();
+  if (msg.id === undefined) return res.writeHead(202).end();
+  const { name, arguments: args } = msg.params;
+  studio.calls.push({ name, args, client: req.headers['x-omnivoice-client-id'] });
+  const reply = (text, sse) => {
+    const out = JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text }] } });
+    res.writeHead(200, { 'content-type': sse ? 'text/event-stream' : 'application/json' });
+    res.end(sse ? `event: message\ndata: ${out}\n\n` : out);
+  };
+  if (name === 'list_voices') return reply(JSON.stringify([{ id: 'me-123', name: 'My voice', kind: 'clone', language: 'en' }]));
+  if (name === 'generate_speech') return reply(JSON.stringify({ audio_id: 'a1', format: 'wav', output_mode: 'resources', wav_base64: Buffer.from('RIFFfake-wav').toString('base64') }), true);
+  if (name === 'transcribe') return reply(JSON.stringify({ text: ' hello from voicestudio ', language: 'en' }));
+  reply(JSON.stringify({ error: 'unknown tool' }));
+}
 const seen = [];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-os-voice-'));
 const SIM = 'simulator:claude-os-sim';
@@ -32,6 +56,7 @@ before(async () => {
         res.writeHead(200, { 'content-type': 'audio/mpeg' });
         return res.end(Buffer.from('ID3fake-mp3-bytes'));
       }
+      if (req.url === '/mcp/') return fakeStudio(req, res, body);
       res.writeHead(404).end();
     });
   });
@@ -42,7 +67,8 @@ before(async () => {
   fs.writeFileSync(cfgFile, JSON.stringify({
     dataDir: path.join(tmp, 'data'), workspace: path.join(tmp, 'ws'), vault: path.join(tmp, 'vault'), defaultModel: SIM,
     router: { small: SIM, big: SIM },
-    voice: { realtime: { baseUrl: fakeUrl, apiKeyEnv: 'TEST_RT_KEY' }, local: { sttUrl: fakeUrl, ttsUrl: fakeUrl } },
+    voice: { realtime: { baseUrl: fakeUrl, apiKeyEnv: 'TEST_RT_KEY' }, local: { sttUrl: fakeUrl, ttsUrl: fakeUrl },
+      voicestudio: { url: fakeUrl.replace('/v1', '/mcp/') } },
   }));
   core = createClaudeOS(loadConfig(cfgFile));
   await new Promise((r) => core.server.listen(0, '127.0.0.1', r));
@@ -152,4 +178,42 @@ test('an unreachable speech server gives a clear error', async () => {
   assert.equal(r.status, 502);
   assert.match((await r.json()).error, /Cannot reach the speech-to-text server/);
   core.cfg.voice.local.sttUrl = saved;
+});
+
+test('VoiceStudio mode speaks in a cloned voice and listens through VoiceStudio, over MCP', async () => {
+  const r0 = await getJson('/api/settings', { method: 'POST', body: { voiceMode: 'voicestudio' } });
+  assert.equal(r0.voice.mode, 'voicestudio');
+  assert.equal(r0.voice.studio.listens, true);
+  assert.deepEqual(await getJson('/api/voice/studio/voices'), [{ id: 'me-123', name: 'My voice', kind: 'clone', language: 'en' }]);
+  assert.equal((await call('/api/settings', { method: 'POST', body: { voiceProfile: '../x y' } })).status, 400);
+  await getJson('/api/settings', { method: 'POST', body: { voiceProfile: 'me-123' } });
+
+  const r = await call('/api/voice/speak', { method: 'POST', body: { text: '**Hello** there' } });
+  assert.equal(r.headers.get('content-type'), 'audio/wav');
+  assert.equal(Buffer.from(await r.arrayBuffer()).toString(), 'RIFFfake-wav');
+  const gen = studio.calls.findLast((c) => c.name === 'generate_speech');
+  assert.equal(gen.args.text, 'Hello there');
+  assert.equal(gen.args.profile_id, 'me-123');
+  assert.equal(gen.client, 'claude-os');
+
+  const audio = Buffer.alloc(4000, 3);
+  const { text } = await getJson('/api/voice/transcribe', { method: 'POST', body: { audio: audio.toString('base64'), mime: 'audio/webm' } });
+  assert.equal(text, 'hello from voicestudio');
+  assert.equal(studio.calls.findLast((c) => c.name === 'transcribe').args.audio_base64, audio.toString('base64'));
+  assert.equal(studio.sessions.size, 1); // one MCP session reused
+
+  studio.sessions.clear(); // VoiceStudio restarted and forgot the session: Claude OS opens a new one
+  assert.equal((await call('/api/voice/speak', { method: 'POST', body: { text: 'again' } })).status, 200);
+  assert.equal(studio.sessions.size, 1);
+});
+
+test('VoiceStudio closed gives a clear error', async () => {
+  const saved = core.cfg.voice.voicestudio.url;
+  core.cfg.voice.voicestudio.url = 'http://127.0.0.1:9/mcp/';
+  core.voice.studio.session = null;
+  const r = await call('/api/voice/speak', { method: 'POST', body: { text: 'hi' } });
+  assert.equal(r.status, 502);
+  assert.match((await r.json()).error, /Is the VoiceStudio app open/);
+  core.cfg.voice.voicestudio.url = saved;
+  await getJson('/api/settings', { method: 'POST', body: { voiceMode: 'browser' } });
 });
