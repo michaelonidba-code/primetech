@@ -380,13 +380,16 @@ async function send(text) {
 
   const ac = new AbortController();
   S.busy = ac;
+  // With server speech (VoiceStudio or Kokoro), say each sentence as soon as it is written, not after the whole answer.
+  const sq = serverTts() && (LIVE.on || S.speak) ? new SpeechQueue() : null;
+  S.speaking = S.lastQueue = sq;
   setBusy(true, mode === 'council' ? 'CONVENING' : mode === 'agent' ? 'EXECUTING' : 'THINKING');
   let answer = '', lanes = null;
   try {
     const r = await fetch('/api/chat', {
       method: 'POST', signal: ac.signal, credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-nexus': '1' },
-      body: JSON.stringify({ mode, model, agent, models: S.council, threadId: S.threadId, text }),
+      body: JSON.stringify({ mode, model, agent, models: S.council, threadId: S.threadId, text, spoken: LIVE.on || undefined }),
     });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
     const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
@@ -402,8 +405,8 @@ async function send(text) {
         if (!line) continue;
         const e = JSON.parse(line);
         if (e.type === 'thread') { if (e.id !== S.threadId) { setThread(e.id); S.history = [{ role: 'user', content: text }]; } }
-        else if (e.type === 'token') { answer += e.text; pulse(0.25); if (performance.now() - rendered > 60) paint(); }
-        else if (e.type === 'step' && e.step > 1) { answer += '\n\n'; }
+        else if (e.type === 'token') { answer += e.text; sq?.push(e.text); pulse(0.25); if (performance.now() - rendered > 60) paint(); }
+        else if (e.type === 'step' && e.step > 1) { answer += '\n\n'; sq?.push('\n\n'); }
         else if (e.type === 'route') {
           const t = document.createElement('div'); t.className = 'trace route';
           t.textContent = `↯ router: tier ${e.tier} → ${e.tier === 1 ? 'saved skill output, no model call' : e.model}${e.reason ? ` (${e.reason})` : ''}`;
@@ -438,9 +441,11 @@ async function send(text) {
     answer = answer.replace(/```action[\s\S]*?```/g, '').trim();
     paint();
     S.history.push({ role: 'assistant', content: answer, meta });
-    if (S.speak && !LIVE.on) speak(answer);
+    if (sq) sq.end(answer);
+    else if (S.speak && !LIVE.on) speak(answer);
     return answer;
   } catch (err) {
+    sq?.cancel();
     if (err.name === 'AbortError') { body.innerHTML = md(answer + '\n\n*[stopped]*'); if (answer) S.history.push({ role: 'assistant', content: answer, meta }); else S.history.pop(); }
     else { el.classList.add('err'); body.textContent = `⚠ ${err.message}`; S.history.pop(); }
   } finally {
@@ -887,17 +892,11 @@ let ttsAudio = null;
 /** Speak text and resolve when done: Kokoro (local mode) or VoiceStudio's cloned voice, otherwise the browser's voice. */
 async function speakAsync(text) {
   if (!text) return;
-  const vm = S.state?.voice?.mode;
-  if ((vm === 'local' && S.state.voice.localReady) || vm === 'voicestudio') {
-    const r = await fetch('/api/voice/speak', { method: 'POST', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'x-nexus': '1' }, body: JSON.stringify({ text }) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
-    const url = URL.createObjectURL(await r.blob());
-    ttsAudio?.pause();
-    ttsAudio = new Audio(url);
-    await new Promise((resolve) => { ttsAudio.onended = ttsAudio.onerror = resolve; ttsAudio.play().catch(resolve); });
-    URL.revokeObjectURL(url);
-    return;
+  if (serverTts()) {
+    const q = new SpeechQueue();
+    S.speaking = q;
+    q.end(text);
+    return q.done;
   }
   if (!('speechSynthesis' in window)) return;
   await new Promise((resolve) => {
@@ -916,6 +915,97 @@ function speakBrowser(text, onend) {
   speechSynthesis.speak(u);
 }
 
+const serverTts = () => { const v = S.state?.voice; return !!v && (v.mode === 'voicestudio' || (v.mode === 'local' && v.localReady)); };
+/** Text in, speech out, one piece at a time: the first sentence is sent to the speech server as soon as it is complete,
+ *  later pieces are made while earlier ones play. Code blocks are skipped. `done` resolves when everything has been said. */
+class SpeechQueue {
+  constructor() {
+    this.buf = ''; this.text = ''; this.inFence = false; this.got = false; this.ended = false; this.cancelled = false;
+    this.pieces = []; this.made = []; this.sentFirst = false; this.ac = new AbortController();
+    this.done = new Promise((r) => { this.finish = r; });
+    S.speaking?.cancel?.(); // only one thing speaks at a time
+    this.play();
+  }
+  push(delta) {
+    if (this.cancelled) return;
+    this.got = true; this.buf += delta;
+    for (;;) { // move text out of the raw buffer, dropping ``` fenced blocks (a fence can be split across tokens)
+      const i = this.buf.indexOf('```');
+      if (this.inFence) { if (i < 0) { this.buf = this.buf.slice(-2); break; } this.buf = this.buf.slice(i + 3); this.inFence = false; this.text += ' '; }
+      else if (i >= 0) { this.text += this.buf.slice(0, i); this.buf = this.buf.slice(i + 3); this.inFence = true; }
+      else { this.text += this.buf.slice(0, -2); this.buf = this.buf.slice(-2); break; }
+    }
+    this.cut(false);
+  }
+  /** Cut complete sentences off the text: a short first piece so speech starts fast, then longer ones. */
+  cut(final) {
+    for (;;) {
+      const min = this.sentFirst ? 140 : 12;
+      const re = /[.!?…]+["')\]]*\s+|\n\s*\n|[:;]\s*\n/g;
+      let m, at = -1;
+      while ((m = re.exec(this.text))) { if (m.index + m[0].length >= min) { at = m.index + m[0].length; break; } }
+      if (at < 0 && this.text.length > (this.sentFirst ? 450 : 160)) { // a long run with no sentence end: cut at a comma or space
+        const lim = this.sentFirst ? 450 : 160, c = this.text.lastIndexOf(', ', lim), sp = this.text.lastIndexOf(' ', lim);
+        at = (c > 40 ? c + 2 : sp > 40 ? sp + 1 : lim);
+      }
+      if (at < 0) break;
+      this.add(this.text.slice(0, at)); this.text = this.text.slice(at);
+    }
+    if (final) { this.add(this.text); this.text = ''; }
+  }
+  add(piece) {
+    const clean = piece.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, 'a link').replace(/[#*_`>|~]/g, '').replace(/\s+/g, ' ').trim();
+    if (!/[\p{L}\p{N}]/u.test(clean)) return;
+    this.sentFirst = true;
+    this.pieces.push(clean);
+    this.make();
+  }
+  /** Ask the server for the audio of each piece in order, one at a time (the speech engine is busy anyway). */
+  async make() {
+    if (this.making) return;
+    this.making = true;
+    while (!this.cancelled && this.made.length < this.pieces.length) {
+      const i = this.made.length, slot = {};
+      slot.audio = fetch('/api/voice/speak', { method: 'POST', credentials: 'same-origin', signal: this.ac.signal,
+        headers: { 'content-type': 'application/json', 'x-nexus': '1' }, body: JSON.stringify({ text: this.pieces[i] }) })
+        .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText); return r.blob(); });
+      this.made.push(slot);
+      this.wake?.();
+      await slot.audio.catch(() => {});
+    }
+    this.making = false;
+  }
+  end(full) {
+    if (this.cancelled) return;
+    if (!this.got) this.push(full || ''); // nothing streamed (council, saved output): speak the final answer
+    this.text += this.inFence ? '' : this.buf; this.buf = '';
+    this.ended = true; this.cut(true); this.wake?.();
+  }
+  async play() {
+    for (let i = 0; ; i++) {
+      while (!this.cancelled && i >= this.made.length && !(this.ended && i >= this.pieces.length)) await new Promise((r) => { this.wake = r; });
+      if (this.cancelled || i >= this.made.length) break;
+      let blob;
+      try { blob = await this.made[i].audio; } catch (err) { if (!this.cancelled) toast('Voice', err.message); break; }
+      if (this.cancelled) break;
+      const url = URL.createObjectURL(blob);
+      ttsAudio?.pause();
+      ttsAudio = new Audio(url);
+      if (i === 0 && LIVE.on) $('#core-state').textContent = 'SPEAKING';
+      await new Promise((resolve) => { this.stopNow = resolve; ttsAudio.onended = ttsAudio.onerror = resolve; ttsAudio.play().catch(resolve); });
+      URL.revokeObjectURL(url);
+    }
+    if (S.speaking === this) S.speaking = null;
+    this.finish();
+  }
+  cancel() {
+    if (this.cancelled) return;
+    this.cancelled = true; this.ac.abort();
+    if (this.stopNow) { ttsAudio?.pause(); this.stopNow(); }
+    this.wake?.();
+  }
+}
+
 // ================= live voice: OpenAI Realtime (WebRTC) or local Whisper + Kokoro =================
 const LIVE = { on: false, stopFns: [], turn: null };
 function renderVoice() {
@@ -925,6 +1015,8 @@ function renderVoice() {
   $('#voice-name').innerHTML = v.voices.map((n) => `<option ${n === v.voice ? 'selected' : ''}>${esc(n)}</option>`).join('');
   $('#voice-name-wrap').classList.toggle('hidden', v.mode !== 'realtime');
   $('#voice-profile-wrap').classList.toggle('hidden', v.mode !== 'voicestudio');
+  $('#voice-steps-wrap').classList.toggle('hidden', v.mode !== 'voicestudio');
+  $('#voice-steps').value = String(v.studio.steps);
   if (v.mode === 'voicestudio') loadStudioVoices();
   $('#voice-line').innerHTML = v.mode === 'realtime'
     ? (v.realtimeReady ? `Ready: ${esc(v.model)}, voice ${esc(v.voice)}. Tap LIVE and talk; interrupt any time. It can run your skills, read their outputs, search your notes and hand hard questions to Claude. Billed by OpenAI per minute.`
@@ -945,6 +1037,7 @@ async function setVoice(body) {
 $('#voice-mode').onchange = (e) => { if (LIVE.on) stopLive(); setVoice({ voiceMode: e.target.value }); };
 $('#voice-name').onchange = (e) => setVoice({ voiceName: e.target.value });
 $('#voice-profile').onchange = (e) => setVoice({ voiceProfile: e.target.value });
+$('#voice-steps').onchange = (e) => setVoice({ voiceSteps: Number(e.target.value) });
 let studioVoices = null; // null = not loaded yet
 async function loadStudioVoices(force) {
   const sel = $('#voice-profile');
@@ -990,7 +1083,7 @@ async function startLive() {
 function stopLive() {
   LIVE.on = false;
   for (const f of LIVE.stopFns.splice(0)) { try { f(); } catch { /* already closed */ } }
-  ttsAudio?.pause();
+  S.speaking?.cancel(); ttsAudio?.pause();
   setBusyLabelIfIdle();
   renderVoice();
   if (S.wake) startWakeWord();
@@ -1115,8 +1208,8 @@ async function startLocalLive() {
       if (!LIVE.on || !text || text.length < 2) return;
       const answer = await send(text);
       if (!LIVE.on || !answer) return;
-      $('#core-state').textContent = 'SPEAKING';
-      await speakAsync(answer);
+      if (S.lastQueue) await S.lastQueue.done; // already spoken (or speaking) sentence by sentence
+      else { $('#core-state').textContent = 'SPEAKING'; await speakAsync(answer); }
     } catch (err) { toast('Live voice', err.message); }
     finally { busy = false; if (LIVE.on) $('#core-state').textContent = 'LIVE'; }
   };

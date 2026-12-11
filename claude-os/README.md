@@ -203,7 +203,7 @@ Copy `config/claude-os.example.json` to `config/claude-os.json` and edit it. You
   To use OpenAI's hosted speech instead, set both URLs to `https://api.openai.com/v1`, `sttModel` to `gpt-4o-mini-transcribe`,
   `ttsModel` to `gpt-4o-mini-tts`, a voice such as `coral`, and `sttApiKeyEnv`/`ttsApiKeyEnv` to `OPENAI_API_KEY`.
   Any other text-to-speech server that speaks the OpenAI `/audio/speech` format works too, including voice-cloning tools that offer one;
-* point VoiceStudio mode somewhere else, or tune it: `"voice": { "voicestudio": { "url": "http://127.0.0.1:3900/mcp/", "profileId": "", "steps": 16, "transcribe": true } }`.
+* point VoiceStudio mode somewhere else, or tune it: `"voice": { "voicestudio": { "url": "http://127.0.0.1:3900/mcp/", "profileId": "", "steps": 8, "transcribe": true } }`.
   Claude OS connects as client `claude-os`, so you can also bind a voice to that client in VoiceStudio's MCP settings. `"transcribe": false` listens through `voice.local` instead;
 * change the realtime model or voice: `"voice": { "realtime": { "model": "gpt-realtime", "voice": "marin" } }`;
 * set the default engine (`defaultModel`): `auto`, `claude-code:default`, `codex:default`, or any `provider:model`. The engine switch in the app does the same and remembers it;
@@ -249,7 +249,7 @@ To use a skill you wrote for Claude Code, copy its folder into `vault/skills/`.
 * It controls the computer it runs on, through the tools above. On a phone it can notify, ping and take commands. It cannot control other apps on the phone; iOS and Android do not allow that for web apps. There is no Play Store APK: on Android, Chrome's install builds the app for you.
 * Push notifications need HTTPS (see above). On iPhone and iPad they work only after Claude OS is added to the home screen (iOS 16.4 or later), and iOS shows no Approve/Deny buttons: tapping opens the app.
 * Missions spend API credits on every cycle. Set `maxCycles` with your budget in mind. Scheduled skills spend credits every day they run.
-* Live voice with OpenAI Realtime is OpenAI's model, not Claude; it hands real work to your Claude OS engine through tools. Whisper + Kokoro and VoiceStudio are turn-based: you cannot interrupt them mid-answer. A cloned voice takes a few seconds per answer, longer without a GPU.
+* Live voice with OpenAI Realtime is OpenAI's model, not Claude; it hands real work to your Claude OS engine through tools. Whisper + Kokoro and VoiceStudio are turn-based: you cannot interrupt them mid-answer. Server voices (VoiceStudio, Kokoro) start speaking after the first sentence and make the rest while it plays; live turns ask the model for short spoken answers. VoiceStudio's Speed / quality setting (Fast, Balanced, Best) trades speed for sound.
 * There is no Obsidian plugin; Claude OS and Obsidian share the vault folder instead.
 * Claude Code and Codex engines answer as a whole, not token by token, and need their command (`claude`, `codex`) installed and signed in on the Claude OS computer.
 

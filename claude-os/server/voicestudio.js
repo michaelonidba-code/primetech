@@ -74,7 +74,7 @@ export class VoiceStudio {
 
   async speech(text) {
     const c = this.cfg;
-    const args = { text, speed: c.speed || 1, steps: c.steps || 16 };
+    const args = { text, speed: c.speed || 1, steps: c.steps || 8 };
     if (c.profileId) args.profile_id = c.profileId;
     if (c.language) args.language = c.language;
     const out = await this.call('generate_speech', args, { timeoutMs: (c.timeoutSec || 180) * 1000 });
