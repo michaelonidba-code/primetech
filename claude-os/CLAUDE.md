@@ -19,10 +19,12 @@ When someone opens this folder in Claude Code and asks to set up Claude OS, walk
    `read_file`/`write_file`/`list_files` with `vault/...` paths, `vault_search`, `remember`/`recall` and `notify_device`.
    Suggest a schedule only for daily tasks (a morning brief at 07:30, say). The app's "✨ From my day" button does the same.
 5. **Engine.** If `claude` or `codex` is installed, explain the engine switch (Ops → Engine) and the Auto router.
-6. **Phone.** Point them to README → "Connect your phone".
+6. **Voice.** Live voice is set in Ops → Voice: OpenAI Realtime (needs `OPENAI_API_KEY`), local Whisper + Kokoro
+   (`voice.local` URLs in the config), or browser speech. Phones need the HTTPS address for the microphone.
+7. **Phone.** Point them to README → "Connect your phone".
 
 ## Layout
 
-- `server/` back end: `index.js` routes, `skills.js`, `vault.js`, `router.js`, `providers.js`, `agents.js`, `tools.js`, `missions.js`.
+- `server/` back end: `index.js` routes, `skills.js`, `vault.js`, `router.js`, `voice.js`, `providers.js`, `agents.js`, `tools.js`, `missions.js`.
 - `public/` web app: `index.html`, `app.js`, `style.css`.
 - `vault/`, `data/`, `workspace/` are user data and are git-ignored.

@@ -22,7 +22,17 @@ Claude OS follows the "AI operating system" design: a **skill backbone**, a **se
    (Karpathy's raw → wiki layout, with an `index.md` in each folder and `AGENTS.md` at the root to tell every agent how the vault works).
    Agents read and write it as `vault/…` and can search it. It is a plain folder: open it in **Obsidian**, or point Claude OS at the Obsidian vault you already have.
 3. **Interface: one dashboard on every device.** Skill buttons and recent runs, the vault with search, the chat console,
-   missions, devices, a built-in **terminal**, and a one-click **engine switch**.
+   missions, devices, a built-in **terminal**, a one-click **engine switch**, and **live voice**.
+
+**Live voice.** Tap **LIVE** in the console and talk. Choose the voice in **Ops → Voice**:
+
+| Mode | What it is | Needs |
+|---|---|---|
+| **OpenAI Realtime** | Speech to speech, answers in about a second, and you can interrupt it. It can run your skills, read their outputs ("what's in my morning brief?"), search your notes, and hand harder requests to Claude OS's agents. Every exchange is saved to your second brain. | `OPENAI_API_KEY` on the Claude OS computer. Billed by OpenAI per minute of audio. |
+| **Whisper + Kokoro** | Hands-free and turn-based: it listens, sends what you said when you pause, answers through your chosen engine, and reads the answer aloud. Everything can stay on your computer. | A Whisper server and a Kokoro server (see below), or any OpenAI-compatible speech endpoints. |
+| **Browser speech** | The free built-in option: push-to-talk, the "Hey Claude" wake word, and spoken answers. | Nothing. |
+
+The microphone needs HTTPS on phones (see "HTTPS for your phone"). The API key stays on the server: the browser gets a key that expires after 10 minutes.
 
 **Engines and the router.** The engine is the default model behind chat, agents, missions and skills. Switch it with one click:
 **Auto**, **Claude Code**, **Codex** or the **Claude API** (or any model you have connected). Claude Code and Codex run as
@@ -186,6 +196,13 @@ Copy `config/claude-os.example.json` to `config/claude-os.json` and edit it. You
 * use your Obsidian vault as the second brain: `"vault": { "path": "C:/Users/you/Documents/MyVault" }`. Claude OS adds its folders and never overwrites your files;
 * set the router's models: `"router": { "small": "anthropic:claude-haiku-5-5", "big": "anthropic:claude-opus-5-5" }`;
 * turn on the terminal panel: `"tools": { "terminal": { "enabled": true } }`. It runs what you type, in the vault folder, from any signed-in device;
+* set up local voice. Run a Whisper server such as [Speaches](https://github.com/speaches-ai/speaches) (port 8000) and
+  [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) (port 8880); the defaults already point there:
+  `"voice": { "local": { "sttUrl": "http://127.0.0.1:8000/v1", "ttsUrl": "http://127.0.0.1:8880/v1", "ttsVoice": "af_heart" } }`.
+  To use OpenAI's hosted speech instead, set both URLs to `https://api.openai.com/v1`, `sttModel` to `gpt-4o-mini-transcribe`,
+  `ttsModel` to `gpt-4o-mini-tts`, a voice such as `coral`, and `sttApiKeyEnv`/`ttsApiKeyEnv` to `OPENAI_API_KEY`.
+  Any other text-to-speech server that speaks the OpenAI `/audio/speech` format works too, including voice-cloning tools that offer one;
+* change the realtime model or voice: `"voice": { "realtime": { "model": "gpt-realtime", "voice": "marin" } }`;
 * set the default engine (`defaultModel`): `auto`, `claude-code:default`, `codex:default`, or any `provider:model`. The engine switch in the app does the same and remembers it;
 * add any OpenAI-compatible endpoint as a provider (`"type": "openai"`, `baseUrl`, `apiKeyEnv`);
 * set `defaultModel` (format `provider:model`, e.g. `ollama:llama3.2`);
@@ -229,7 +246,7 @@ To use a skill you wrote for Claude Code, copy its folder into `vault/skills/`.
 * It controls the computer it runs on, through the tools above. On a phone it can notify, ping and take commands. It cannot control other apps on the phone; iOS and Android do not allow that for web apps. There is no Play Store APK: on Android, Chrome's install builds the app for you.
 * Push notifications need HTTPS (see above). On iPhone and iPad they work only after Claude OS is added to the home screen (iOS 16.4 or later), and iOS shows no Approve/Deny buttons: tapping opens the app.
 * Missions spend API credits on every cycle. Set `maxCycles` with your budget in mind. Scheduled skills spend credits every day they run.
-* Voice uses the browser's speech engine. There is no realtime voice model (such as OpenAI Realtime) or local Whisper/Kokoro yet.
+* Live voice with OpenAI Realtime is OpenAI's model, not Claude; it hands real work to your Claude OS engine through tools. Whisper + Kokoro is turn-based: you cannot interrupt it mid-answer.
 * There is no Obsidian plugin; Claude OS and Obsidian share the vault folder instead.
 * Claude Code and Codex engines answer as a whole, not token by token, and need their command (`claude`, `codex`) installed and signed in on the Claude OS computer.
 
@@ -252,6 +269,7 @@ server/
   skills.js     skill library: SKILL.md files, background runs, daily schedule, "from my day" generator
   vault.js      second brain: Markdown vault layout, conversation export, search
   router.js     auto routing: saved output, small model, big model
+  voice.js      live voice: OpenAI Realtime sessions and tools, Whisper/Kokoro speech
   keepawake.js  OS-level sleep prevention
 public/         the web app (no build step): HUD, console, missions, devices, voice
 deploy/         always-on service files for Linux, macOS and Windows

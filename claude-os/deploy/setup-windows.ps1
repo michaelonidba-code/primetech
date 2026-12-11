@@ -138,6 +138,17 @@ if (-not $cfg.tools.PSObject.Properties['terminal']) {
   $cfg.tools | Add-Member -NotePropertyName terminal -NotePropertyValue ([ordered]@{ enabled = $t })
   $changed = $true
 }
+if (-not $cfg.PSObject.Properties['voice']) {
+  Write-Host ""
+  Write-Host "Live voice (the LIVE button): 1 = OpenAI Realtime (needs OPENAI_API_KEY), 2 = local Whisper + Kokoro, 3 = browser speech only"
+  $vm = Read-Host "Choose 1, 2 or 3 [1]"
+  $mode = switch ($vm) { '2' { 'local' } '3' { 'browser' } default { 'realtime' } }
+  if ($mode -eq 'realtime' -and -not [Environment]::GetEnvironmentVariable('OPENAI_API_KEY', 'User') -and -not $env:OPENAI_API_KEY) {
+    Write-Host "  No OpenAI key is saved yet. Run this setup again and add it, or choose another voice in Ops > Voice." -ForegroundColor Yellow
+  }
+  $cfg | Add-Member -NotePropertyName voice -NotePropertyValue ([ordered]@{ mode = $mode })
+  $changed = $true
+}
 if ($changed) { $cfg | ConvertTo-Json -Depth 8 | Set-Content -Path $cfgFile -Encoding UTF8; Write-Host "Updated $cfgFile" }
 foreach ($e in @(@('claude', 'Claude Code'), @('codex', 'Codex'))) {
   if (Get-Command $e[0] -ErrorAction SilentlyContinue) { Write-Host "  $($e[1]) found: it can be your engine (Ops > Engine in the app)." -ForegroundColor Green }

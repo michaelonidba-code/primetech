@@ -122,7 +122,7 @@ function connectEvents() {
     renderSkills();
     if (runs.some((r) => r.status === 'done' && before.get(r.id) && before.get(r.id) !== 'done')) refreshVault();
   });
-  on('settings', (st) => { S.state.defaultModel = st.defaultModel; renderEngine(); renderSelects(); });
+  on('settings', (st) => { S.state.defaultModel = st.defaultModel; if (st.voice) S.state.voice = st.voice; renderEngine(); renderSelects(); renderVoice(); });
 }
 
 async function refresh() { S.state = await api('/api/state'); renderAll(); }
@@ -130,7 +130,7 @@ async function refresh() { S.state = await api('/api/state'); renderAll(); }
 // ================= rendering =================
 function renderAll() {
   renderPills(); renderProviders(); renderAgents(); renderSelects(); renderMissions(); renderDevices(); renderSystem();
-  renderMode(); renderHistory(); renderThreads(); renderSkills(); renderVault(); renderEngine(); renderTerminal();
+  renderMode(); renderHistory(); renderThreads(); renderSkills(); renderVault(); renderEngine(); renderTerminal(); renderVoice();
   S.state.approvals.forEach((a) => handleApproval({ ...a, state: 'pending' }));
   $('#mem-count').textContent = S.state.memory;
 }
@@ -438,7 +438,8 @@ async function send(text) {
     answer = answer.replace(/```action[\s\S]*?```/g, '').trim();
     paint();
     S.history.push({ role: 'assistant', content: answer, meta });
-    if (S.speak) speak(answer);
+    if (S.speak && !LIVE.on) speak(answer);
+    return answer;
   } catch (err) {
     if (err.name === 'AbortError') { body.innerHTML = md(answer + '\n\n*[stopped]*'); if (answer) S.history.push({ role: 'assistant', content: answer, meta }); else S.history.pop(); }
     else { el.classList.add('err'); body.textContent = `⚠ ${err.message}`; S.history.pop(); }
@@ -881,15 +882,238 @@ function unlockSpeech() {
   const u = new SpeechSynthesisUtterance(' '); u.volume = 0;
   speechSynthesis.speak(u);
 }
-function speak(text) {
+function speak(text) { speakAsync(text).catch((e) => toast('Voice', e.message)); }
+let ttsAudio = null;
+/** Speak text and resolve when done: Kokoro (or another TTS server) in local voice mode, otherwise the browser's voice. */
+async function speakAsync(text) {
+  if (!text) return;
+  if (S.state?.voice?.mode === 'local' && S.state.voice.localReady) {
+    const r = await fetch('/api/voice/speak', { method: 'POST', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'x-nexus': '1' }, body: JSON.stringify({ text }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const url = URL.createObjectURL(await r.blob());
+    ttsAudio?.pause();
+    ttsAudio = new Audio(url);
+    await new Promise((resolve) => { ttsAudio.onended = ttsAudio.onerror = resolve; ttsAudio.play().catch(resolve); });
+    URL.revokeObjectURL(url);
+    return;
+  }
   if (!('speechSynthesis' in window)) return;
+  await new Promise((resolve) => {
+    speakBrowser(text, resolve);
+    setTimeout(resolve, 60000);
+  });
+}
+function speakBrowser(text, onend) {
   speechSynthesis.cancel();
   const clean = text.replace(/```[\s\S]*?```/g, ' code block omitted. ').replace(/[#*_`>|]/g, '').slice(0, 1500);
   const u = new SpeechSynthesisUtterance(clean);
   u.rate = 1.05;
   const v = speechSynthesis.getVoices().find((x) => /en(-|_)GB/i.test(x.lang) && /male|daniel|arthur/i.test(x.name)) || speechSynthesis.getVoices().find((x) => /^en/i.test(x.lang));
   if (v) u.voice = v;
+  if (onend) u.onend = u.onerror = onend;
   speechSynthesis.speak(u);
+}
+
+// ================= live voice: OpenAI Realtime (WebRTC) or local Whisper + Kokoro =================
+const LIVE = { on: false, stopFns: [], turn: null };
+function renderVoice() {
+  const v = S.state.voice;
+  if (!v) return;
+  $('#voice-mode').value = v.mode;
+  $('#voice-name').innerHTML = v.voices.map((n) => `<option ${n === v.voice ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  $('#voice-name-wrap').classList.toggle('hidden', v.mode !== 'realtime');
+  $('#voice-line').innerHTML = v.mode === 'realtime'
+    ? (v.realtimeReady ? `Ready: ${esc(v.model)}, voice ${esc(v.voice)}. Tap LIVE and talk; interrupt any time. It can run your skills, read their outputs, search your notes and hand hard questions to Claude. Billed by OpenAI per minute.`
+      : `Needs <code>${esc(v.realtimeKeyEnv)}</code> (an OpenAI API key) on the Claude OS computer. The installer asks for it.`)
+    : v.mode === 'local'
+      ? `Speech-to-text: <code>${esc(v.stt || 'not set')}</code><br>Text-to-speech: <code>${esc(v.tts || 'not set')}</code><br>Tap LIVE and talk; it answers when you pause. Answers to typed messages use this voice too when "Speak answers" is on.`
+      : 'Uses the browser\'s own speech. Tap 🎙 to talk, or turn on the wake word. Pick another mode for hands-free live voice.';
+  const btn = $('#live');
+  btn.classList.toggle('on', LIVE.on);
+  btn.title = v.mode === 'browser' ? 'Live voice: choose a voice mode in Ops → Voice' : LIVE.on ? 'End live voice' : 'Start live voice';
+}
+async function setVoice(body) {
+  try { const r = await api('/api/settings', { method: 'POST', body }); S.state.voice = r.voice; renderVoice(); }
+  catch (err) { toast('Voice', err.message); }
+}
+$('#voice-mode').onchange = (e) => { if (LIVE.on) stopLive(); setVoice({ voiceMode: e.target.value }); };
+$('#voice-name').onchange = (e) => setVoice({ voiceName: e.target.value });
+$('#live').onclick = () => (LIVE.on ? stopLive() : startLive());
+
+async function startLive() {
+  const v = S.state.voice;
+  if (v.mode === 'browser') {
+    toast('Live voice', 'Choose OpenAI Realtime or Whisper + Kokoro in Ops → Voice for hands-free talk. Using push-to-talk now.');
+    return $('#mic').click();
+  }
+  if (!navigator.mediaDevices?.getUserMedia) return toast('Live voice', 'The microphone needs HTTPS. Open Claude OS through its https:// address (see README: HTTPS for your phone).');
+  if (S.busy) return toast('Live voice', 'Wait for the current answer to finish.');
+  stopWakeWord(); rec?.stop();
+  LIVE.on = true; LIVE.turn = null;
+  $('#live').classList.add('connecting'); renderVoice();
+  goView('console');
+  try {
+    if (v.mode === 'realtime') await startRealtime(); else await startLocalLive();
+    $('#core-state').textContent = 'LIVE';
+    $('#core-sub').textContent = v.mode === 'realtime' ? 'listening · interrupt any time' : 'listening · pause to send';
+    navigator.vibrate?.(40);
+  } catch (err) {
+    toast('Live voice', err.name === 'NotAllowedError' ? 'Microphone permission was denied.' : err.message);
+    stopLive();
+  } finally { $('#live').classList.remove('connecting'); }
+}
+function stopLive() {
+  LIVE.on = false;
+  for (const f of LIVE.stopFns.splice(0)) { try { f(); } catch { /* already closed */ } }
+  ttsAudio?.pause();
+  setBusyLabelIfIdle();
+  renderVoice();
+  if (S.wake) startWakeWord();
+}
+// Drive the reactor from a sound level, so the core visibly listens and speaks.
+function meter(stream, gain = 6) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const an = ctx.createAnalyser(); an.fftSize = 1024;
+  ctx.createMediaStreamSource(stream).connect(an);
+  const buf = new Float32Array(an.fftSize);
+  const level = () => { an.getFloatTimeDomainData(buf); let sum = 0; for (const x of buf) sum += x * x; return Math.sqrt(sum / buf.length); };
+  const iv = setInterval(() => { S.energy = Math.max(S.energy, Math.min(1.4, 0.2 + level() * gain)); }, 60);
+  LIVE.stopFns.push(() => { clearInterval(iv); ctx.close(); });
+  return level;
+}
+// Show a spoken line in the console as it is said.
+function liveLine(role, text, append = false) {
+  if (!S.history.length && !$('#log .msg.voice')) $('#log').innerHTML = '';
+  const key = role === 'user' ? 'userEl' : 'asstEl';
+  LIVE.turn ||= {};
+  if (!LIVE.turn[key]) {
+    LIVE.turn[key] = msgEl(role, role === 'user' ? ` You · ${esc(S.state.me.name)}` : ' Claude OS · live');
+    LIVE.turn[key].classList.add('voice');
+  }
+  const t = LIVE.turn;
+  t[role] = append ? (t[role] || '') + text : text;
+  $('.body', t[key]).innerHTML = role === 'user' ? esc(t[role]) : md(t[role]);
+  scrollLog();
+}
+async function saveExchange() {
+  const t = LIVE.turn;
+  if (!t?.user || t.user === '…' || !t.assistant || !t.done) return;
+  LIVE.turn = null;
+  try {
+    const r = await api('/api/voice/exchange', { method: 'POST', body: { threadId: S.threadId, user: t.user, assistant: t.assistant } });
+    if (r.threadId !== S.threadId) { setThread(r.threadId); renderThreads(); }
+    S.history.push({ role: 'user', content: `🎙 ${t.user}` }, { role: 'assistant', content: t.assistant });
+  } catch { /* the conversation still happened; saving is best effort */ }
+}
+
+async function startRealtime() {
+  const sess = await api('/api/voice/realtime/session', { method: 'POST', body: { voice: S.state.voice.voice } });
+  if (!LIVE.on) return;
+  const pc = new RTCPeerConnection();
+  LIVE.stopFns.push(() => pc.close());
+  const out = new Audio(); out.autoplay = true; out.playsInline = true;
+  LIVE.stopFns.push(() => { out.srcObject = null; });
+  pc.ontrack = (e) => { out.srcObject = e.streams[0]; meter(e.streams[0], 5); };
+  const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  LIVE.stopFns.push(() => mic.getTracks().forEach((t) => t.stop()));
+  if (!LIVE.on) return;
+  meter(mic, 4);
+  pc.addTrack(mic.getAudioTracks()[0], mic);
+  const dc = pc.createDataChannel('oai-events');
+  dc.onmessage = (m) => onRealtimeEvent(JSON.parse(m.data), dc);
+  pc.onconnectionstatechange = () => { if (['failed', 'disconnected'].includes(pc.connectionState) && LIVE.on) { toast('Live voice', 'Connection lost.'); stopLive(); } };
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  const r = await fetch(sess.callsUrl, { method: 'POST', body: offer.sdp, headers: { authorization: `Bearer ${sess.value}`, 'content-type': 'application/sdp' } });
+  if (!r.ok) throw new Error(`OpenAI Realtime did not connect (${r.status}): ${(await r.text()).slice(0, 200)}`);
+  await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
+  // Hang up by itself after 10 quiet minutes, so a forgotten session does not keep billing.
+  let last = Date.now();
+  dc.addEventListener('message', () => { last = Date.now(); });
+  const idle = setInterval(() => { if (Date.now() - last > 600000) { toast('Live voice', 'Ended after 10 quiet minutes.'); stopLive(); } }, 15000);
+  LIVE.stopFns.push(() => clearInterval(idle));
+}
+async function onRealtimeEvent(e, dc) {
+  switch (e.type) {
+    case 'input_audio_buffer.speech_started':
+      $('#core-state').textContent = 'LISTENING';
+      if (LIVE.turn?.asstEl) { LIVE.turn.done = true; saveExchange(); LIVE.turn = null; } // the user interrupted: start a new turn
+      if (!LIVE.turn?.userEl) liveLine('user', '…'); // hold the place, so the words appear above the answer
+      break;
+    case 'conversation.item.input_audio_transcription.completed':
+      if (e.transcript?.trim()) { liveLine('user', e.transcript.trim()); saveExchange(); }
+      break;
+    case 'response.output_audio_transcript.delta': case 'response.audio_transcript.delta':
+      $('#core-state').textContent = 'SPEAKING';
+      liveLine('assistant', e.delta, true);
+      break;
+    case 'response.function_call_arguments.done': {
+      let args = {};
+      try { args = JSON.parse(e.arguments || '{}'); } catch { /* bad JSON: send empty args */ }
+      $('#core-state').textContent = `TOOL: ${e.name.toUpperCase()}`;
+      LIVE.turn ||= {};
+      const host = LIVE.turn.asstEl || (liveLine('assistant', ''), LIVE.turn.asstEl);
+      const tr = document.createElement('div'); tr.className = 'trace tool'; tr.textContent = `⚙ ${e.name} ${JSON.stringify(args)}`;
+      $('.extra', host).append(tr); scrollLog();
+      const { output } = await api('/api/voice/tool', { method: 'POST', body: { name: e.name, args, threadId: S.threadId } })
+        .catch((err) => ({ output: `The tool failed: ${err.message}` }));
+      if (dc.readyState !== 'open') return;
+      dc.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: e.call_id, output } }));
+      dc.send(JSON.stringify({ type: 'response.create' }));
+      break;
+    }
+    case 'response.done':
+      if (LIVE.turn) { LIVE.turn.done = true; saveExchange(); }
+      if (LIVE.on) $('#core-state').textContent = 'LIVE';
+      break;
+    case 'error':
+      toast('Live voice', e.error?.message || 'Realtime error');
+      break;
+  }
+}
+
+async function startLocalLive() {
+  if (!S.state.voice.localReady) throw new Error('Set the speech-to-text and text-to-speech servers in config/claude-os.json (voice.local).');
+  if (!window.MediaRecorder) throw new Error('This browser cannot record audio.');
+  const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  LIVE.stopFns.push(() => mic.getTracks().forEach((t) => t.stop()));
+  const level = meter(mic, 6);
+  const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  let recorder = null, chunks = [], speaking = false, startedAt = 0, quietSince = 0, busy = false, noise = 0.01;
+  const handle = async (blob, ms) => {
+    try {
+      if (ms < 500 || blob.size < 1500) return;
+      $('#core-state').textContent = 'TRANSCRIBING';
+      const audio = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
+      const { text } = await api('/api/voice/transcribe', { method: 'POST', body: { audio, mime: blob.type || mime } });
+      if (!LIVE.on || !text || text.length < 2) return;
+      const answer = await send(text);
+      if (!LIVE.on || !answer) return;
+      $('#core-state').textContent = 'SPEAKING';
+      await speakAsync(answer);
+    } catch (err) { toast('Live voice', err.message); }
+    finally { busy = false; if (LIVE.on) $('#core-state').textContent = 'LIVE'; }
+  };
+  const iv = setInterval(() => {
+    if (!LIVE.on || busy) return;
+    const l = level(), now = Date.now();
+    const loud = l > Math.max(0.02, noise * 3);
+    if (!speaking) {
+      if (!loud) { noise = noise * 0.95 + l * 0.05; return; }
+      speaking = true; startedAt = now; quietSince = 0; chunks = [];
+      recorder = new MediaRecorder(mic, mime ? { mimeType: mime } : {});
+      recorder.ondataavailable = (ev) => ev.data.size && chunks.push(ev.data);
+      recorder.onstop = () => handle(new Blob(chunks, { type: recorder.mimeType || mime }), recorder.spokeMs);
+      recorder.start();
+      $('#core-state').textContent = 'LISTENING';
+    } else if (loud) quietSince = 0;
+    else if (!quietSince) quietSince = now;
+    else if (now - quietSince > 900 || now - startedAt > 30000) {
+      speaking = false; busy = true; recorder.spokeMs = (quietSince || now) - startedAt; recorder.stop();
+    }
+  }, 50);
+  LIVE.stopFns.push(() => { clearInterval(iv); if (recorder?.state === 'recording') { recorder.onstop = null; recorder.stop(); } });
 }
 $('#mic').onclick = () => {
   if (!SR) return toast('Voice', 'Speech recognition is not available in this browser. Try Chrome, Edge or Safari.');

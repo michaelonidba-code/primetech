@@ -256,3 +256,17 @@ label.block { display: flex; margin-bottom: 8px; }
 dialog.wide { width: min(760px, 96vw); }
 .view-body { max-width: 100%; max-height: 60vh; overflow: auto; }
 .forge-box { position: relative; } .forge-box .mic { position: absolute; right: 6px; bottom: 6px; }
+
+/* live voice */
+.live-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line2); background: rgba(3,10,20,.7); color: var(--dim);
+  border-radius: 999px; padding: 7px 11px; font: 600 11px var(--mono); letter-spacing: .14em; cursor: pointer; align-self: flex-end; margin-bottom: 2px; }
+.live-btn i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.live-btn.on { color: #fff; border-color: var(--red); background: rgba(255,77,109,.18); box-shadow: 0 0 18px rgba(255,77,109,.45); }
+.live-btn.on i { background: var(--red); box-shadow: 0 0 10px var(--red); animation: pulse 1s infinite; }
+.live-btn.connecting i { background: var(--amber); animation: pulse .5s infinite; }
+.msg.voice .meta::before { content: "🎙"; }
+@media (max-width: 900px) {
+  .live-btn { padding: 8px 9px; letter-spacing: .06em; gap: 5px; }
+  .prompt { gap: 6px; }
+  .prompt textarea::placeholder { font-size: 15px; }
+}
