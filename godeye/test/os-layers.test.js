@@ -10,6 +10,8 @@ import { createGodEye } from '../server/index.js';
 import { TOOLS } from '../server/tools.js';
 import { parseSkill } from '../server/skills.js';
 import { findCommand, forgetCommand } from '../server/providers.js';
+import { isDangerous, spokenText } from '../server/control.js';
+import { availableTools } from '../server/tools.js';
 
 let core, base, cookie;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'godeye-layers-'));
@@ -238,4 +240,72 @@ test('engines are found in the installers\' folders even when PATH is older than
   // Only Claude Code and Codex can be installed from the app, with fixed commands.
   assert.equal((await call('/api/providers/fakecli/setup', { method: 'POST' })).status, 404);
   assert.equal((await call('/api/providers/simulator/setup', { method: 'POST' })).status, 404);
+});
+
+// ---------- full control ----------
+test('destructive commands are recognised', () => {
+  for (const c of ['format C: /q', 'diskpart', 'rm -rf /', 'rm -rf ~', 'sudo rm -fr / --no-preserve-root', 'rd /s /q C:\\', 'shutdown /s /t 0',
+    'Remove-Item -Recurse -Force C:\\', 'reg delete HKLM\\Software\\X /f', 'dd if=/dev/zero of=/dev/sda', 'mkfs.ext4 /dev/sdb1', 'Stop-Computer']) {
+    assert.ok(isDangerous(c), c);
+  }
+  for (const c of ['dir', 'ls -la', 'rm -rf ./build', 'rm notes.txt', 'start "" notepad', 'git status', 'Get-Process', 'npm install', 'del old.log']) {
+    assert.ok(!isDangerous(c), c);
+  }
+});
+
+test('full control runs commands anywhere without asking, except destructive ones, and logs them', async () => {
+  const names = () => availableTools(core.cfg).map((t) => t.name);
+  assert.ok(!names().includes('shell') && !names().includes('open'));
+  assert.equal((await call('/api/control', { method: 'POST', body: { full: 'yes' } })).status, 400);
+  const outside = path.join(tmp, 'outside.txt');
+  fs.writeFileSync(outside, 'outside-ok');
+  await assert.rejects(TOOLS.read_file.run({ path: outside }, { cfg: core.cfg }), /outside the workspace/);
+
+  const st = await getJson('/api/control', { method: 'POST', body: { full: true } });
+  assert.equal(st.full, true);
+  try {
+    assert.ok(names().includes('shell') && names().includes('open'));
+    assert.equal((await getJson('/api/state')).control.full, true);
+    assert.equal(await TOOLS.read_file.run({ path: outside }, { cfg: core.cfg }), 'outside-ok');
+    let asked = 0;
+    const ctx = { cfg: core.cfg, control: core.control, source: 'test', approvals: { request: async () => { asked++; return false; } } };
+    const out = await TOOLS.shell.run({ command: 'echo full-control-ok' }, ctx);
+    assert.match(out, /^exit 0\nfull-control-ok/);
+    assert.equal(asked, 0);
+    assert.equal(core.control.state().recent[0].command, 'echo full-control-ok');
+    assert.equal(core.control.state().recent[0].cwd, os.homedir());
+    assert.match(fs.readFileSync(path.join(core.cfg.dataDir, 'control-log.jsonl'), 'utf8'), /full-control-ok/);
+    assert.match(await TOOLS.shell.run({ command: 'rm -rf /' }, ctx), /DENIED/);
+    assert.equal(asked, 1);
+  } finally {
+    await call('/api/control', { method: 'POST', body: { full: false } });
+  }
+  assert.ok(!names().includes('shell'));
+  assert.equal(core.settings.data.fullControl, false);
+});
+
+// ---------- morning briefing ----------
+test('the spoken part of a brief is plain sentences', () => {
+  const md = '## Spoken summary\nGood morning. You have **two** meetings; see [the plan](https://x.y).\n\n## Today\n- 09:00 standup\n';
+  assert.equal(spokenText(md), 'Good morning. You have two meetings; see the plan.');
+  assert.equal(spokenText('# Brief\n- **One** https://a.b thing\n- two'), 'Brief. One thing two');
+});
+
+test('the morning briefing is on by default, can be changed, and reads the brief when it is ready', async () => {
+  const st = (await getJson('/api/state')).briefing;
+  assert.equal(st.on, true);
+  assert.equal(st.time, '08:45');
+  assert.equal(st.skill, 'morning-brief');
+  assert.equal((await call('/api/briefing', { method: 'POST', body: { time: '9am' } })).status, 400);
+  assert.equal((await call('/api/briefing', { method: 'POST', body: { skill: 'nope' } })).status, 400);
+  const b = await getJson('/api/briefing', { method: 'POST', body: { time: '08:30', host: false, screens: true } });
+  assert.equal(b.time, '08:30');
+  assert.equal(core.settings.data.briefing.screens, true);
+  const run = await getJson('/api/briefing/run', { method: 'POST' });
+  assert.equal(run.trigger, 'briefing');
+  assert.match(run.input, /Spoken summary/);
+  assert.equal((await waitRun(run.id)).status, 'done');
+  for (let i = 0; i < 50 && !core.briefing.lastSpoken.text; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(core.briefing.lastSpoken.text.length > 5);
+  assert.doesNotMatch(core.briefing.lastSpoken.text, /[#*`]|https?:/);
 });

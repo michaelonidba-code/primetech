@@ -78,6 +78,7 @@
     <span class="pill" id="pill-devices" title="Devices online">DEVICES —</span>
     <span class="pill" id="pill-missions" title="Active missions">MISSIONS —</span>
     <span class="pill" id="pill-awake" title="Host keep-awake">AWAKE OFF</span>
+    <span class="pill" id="pill-control" title="Full control of this computer (Systems → System)">CONTROL —</span>
   </div>
 
   <main class="layout">
@@ -250,6 +251,19 @@
         <p class="dim small" id="voice-line"></p>
       </section>
 
+      <section class="panel" id="briefing-panel">
+        <header class="panel-h"><h2>Morning briefing</h2><button class="btn small" id="brief-now" title="Prepare and read the briefing now">▶ Brief me now</button></header>
+        <label class="toggle"><input type="checkbox" id="brief-on"><span></span> Read me a briefing every morning</label>
+        <div class="row">
+          <label class="mini">Start at <input type="time" id="brief-time" step="60"></label>
+          <label class="mini">Skill <select id="brief-skill"></select></label>
+        </div>
+        <label class="toggle"><input type="checkbox" id="brief-host"><span></span> Say it on this computer's speakers</label>
+        <label class="toggle"><input type="checkbox" id="brief-screens"><span></span> Also say it on open GodEye screens</label>
+        <div class="row"><button class="btn small ghost" id="brief-test">Test the voice</button></div>
+        <p class="dim small" id="brief-line"></p>
+      </section>
+
       <section class="panel" id="skills-panel">
         <header class="panel-h"><h2>Skills</h2>
           <div class="row tight"><button class="btn small" id="forge-btn" title="Describe your day and get skills for it">✨ From my day</button>
@@ -281,6 +295,11 @@
           <label class="toggle"><input type="checkbox" id="t-wake"><span></span> Wake word "GodEye"</label>
         </div>
         <p class="dim small" id="awake-err"></p>
+        <div class="control-box" id="control-box">
+          <label class="toggle"><input type="checkbox" id="t-control"><span></span> <b>Full control of this computer</b></label>
+          <p class="dim small" id="control-line"></p>
+          <ul class="list control-log" id="control-log"></ul>
+        </div>
         <div class="row">
           <button class="btn small primary hidden" id="install-app">Install app</button>
           <button class="btn small ghost" id="logout">Disconnect this device</button>

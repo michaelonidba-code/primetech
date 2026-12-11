@@ -470,3 +470,13 @@ dialog.wide { width: min(760px, 96vw); }
 /* installing Claude Code / Codex from Neural links */
 .setup-out { height: 160px; margin: 10px 0 0; }
 .item .btn.small { flex: none; }
+
+/* Full control and the morning briefing */
+.control-box { border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+.control-box.on { border-color: rgba(255,181,71,.6); background: rgba(255,181,71,.06); }
+.control-log li { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
+.control-log .mono { word-break: break-all; }
+#briefing-panel .toggle { margin: 6px 0; }
+#briefing-panel .row { gap: 12px; flex-wrap: wrap; margin: 6px 0; }
+#briefing-panel input[type=time] { min-width: 110px; }
+.warn { color: var(--amber); }

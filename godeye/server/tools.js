@@ -3,8 +3,9 @@
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { exec } from 'node:child_process';
+import { exec, spawn } from 'node:child_process';
 import { truncate } from './util.js';
+import { isDangerous } from './control.js';
 
 // Paths are relative to the workspace; paths that start with "vault/" are relative to the vault (second brain).
 function inRoot(root, p, label) {
@@ -13,6 +14,12 @@ function inRoot(root, p, label) {
   return full;
 }
 function resolvePath(cfg, p = '.') {
+  // Full control: absolute paths and ~ reach anywhere on this computer.
+  if (cfg.control?.full) {
+    const s = String(p);
+    if (/^~([\\/]|$)/.test(s)) return path.join(os.homedir(), s.slice(1));
+    if (path.isAbsolute(s)) return path.resolve(s);
+  }
   const m = String(p).replace(/\\/g, '/').match(/^\.?\/?vault(?:\/(.*))?$/);
   if (m && cfg.vault?.path) return inRoot(cfg.vault.path, m[1] || '.', 'vault');
   return inRoot(cfg.workspace, p, 'workspace');
@@ -75,17 +82,47 @@ export const TOOLS = {
     },
   },
   shell: {
-    desc: 'Run a shell command in the workspace. A human must approve each command.', args: '{"command": "ls -la"}', gate: 'shell',
-    run: async ({ command }, ctx) => {
+    desc: 'Run a shell command. Normally in the workspace and a human approves each command; with Full control on, it runs ' +
+      'in the home folder without asking (except destructive commands). On Windows it runs in cmd.exe: use ' +
+      'powershell -NoProfile -Command "..." for PowerShell, and start "" "<app or file>" to open things.',
+    args: '{"command": "ls -la", "cwd": "optional folder"}', gate: 'shell',
+    run: async ({ command, cwd }, ctx) => {
       const sc = ctx.cfg.tools.shell;
-      if (sc.requireApproval !== false) {
-        const ok = await ctx.approvals.request({ tool: 'shell', detail: command, source: ctx.source });
+      const full = !!ctx.cfg.control?.full;
+      command = String(command || '').trim();
+      if (!command) throw new Error('command is required');
+      if (!full ? sc.requireApproval !== false : isDangerous(command)) {
+        const ok = await ctx.approvals.request({ tool: full ? 'shell (destructive)' : 'shell', detail: command, source: ctx.source });
         if (!ok) return 'DENIED: the operator did not approve this command.';
       }
+      const dir = full ? (cwd ? resolvePath(ctx.cfg, String(cwd)) : os.homedir()) : ctx.cfg.workspace;
+      const timeout = (full ? Math.max(sc.timeoutSec || 120, 600) : sc.timeoutSec || 120) * 1000;
       return new Promise((resolve) => {
-        exec(command, { cwd: ctx.cfg.workspace, timeout: (sc.timeoutSec || 120) * 1000, maxBuffer: 4 * 2 ** 20 },
-          (err, stdout, stderr) => resolve(truncate(`exit ${err?.code ?? 0}\n${stdout}${stderr ? '\nSTDERR:\n' + stderr : ''}`, 20000)));
+        exec(command, { cwd: dir, timeout, maxBuffer: 4 * 2 ** 20, windowsHide: true },
+          (err, stdout, stderr) => {
+            const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
+            if (full) ctx.control?.log({ source: ctx.source, command, cwd: dir, exit: code });
+            resolve(truncate(`exit ${code}\n${stdout}${stderr ? '\nSTDERR:\n' + stderr : ''}`, 20000));
+          });
       });
+    },
+  },
+  open: {
+    desc: 'Open an app, file, folder or URL on this computer, as if double-clicked (Full control only).',
+    args: '{"target": "notepad, a file or folder path, or https://..."}', gate: 'control',
+    run: async ({ target }, ctx) => {
+      target = String(target || '').trim();
+      if (!target) throw new Error('target is required');
+      const t = /^[~\\/]|^[a-z]:[\\/]/i.test(target) ? resolvePath(ctx.cfg, target) : target;
+      // The target goes in an environment variable, so nothing in it is read as a command.
+      const [cmd, args] = process.platform === 'win32' ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Start-Process -FilePath $env:GODEYE_OPEN']]
+        : [process.platform === 'darwin' ? 'open' : 'xdg-open', [t]];
+      await new Promise((resolve, reject) => {
+        const p = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, GODEYE_OPEN: t } });
+        p.on('error', reject); p.on('spawn', resolve); p.unref();
+      });
+      ctx.control?.log({ source: ctx.source, command: `open ${t}`, exit: 0 });
+      return `Opened ${t}`;
     },
   },
   ask_model: {
@@ -132,9 +169,16 @@ export const TOOLS = {
   },
 };
 
+function gateOpen(cfg, gate) {
+  if (!gate) return true;
+  if (gate === 'control') return !!cfg.control?.full;
+  if (gate === 'shell' && cfg.control?.full) return true;
+  return !!cfg.tools[gate]?.enabled;
+}
+
 /** Tools an agent may use given its allow-list and the global config. */
 export function availableTools(cfg, allow = ['*']) {
   return Object.entries(TOOLS)
-    .filter(([name, t]) => (allow.includes('*') || allow.includes(name)) && (!t.gate || cfg.tools[t.gate]?.enabled))
+    .filter(([name, t]) => (allow.includes('*') || allow.includes(name)) && gateOpen(cfg, t.gate))
     .map(([name, t]) => ({ name, ...t }));
 }
