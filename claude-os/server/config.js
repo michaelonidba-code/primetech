@@ -15,12 +15,17 @@ const DEFAULTS = {
   router: { small: 'anthropic:claude-haiku-5-5', big: 'anthropic:claude-opus-5-5', classify: true, cacheHours: 24 },
   skills: { concurrency: 2, model: '' },
   // Voice: "browser" (built-in speech), "realtime" (OpenAI Realtime, live and interruptible) or
-  // "local" (turn-based through OpenAI-compatible speech-to-text and text-to-speech, e.g. Whisper + Kokoro).
+  // "local" (turn-based through OpenAI-compatible speech-to-text and text-to-speech, e.g. Whisper + Kokoro) or
+  // "voicestudio" (turn-based, speaking in a voice cloned in the VoiceStudio app, through its MCP server).
   voice: {
     mode: 'browser',
     realtime: { baseUrl: 'https://api.openai.com/v1', apiKeyEnv: 'OPENAI_API_KEY', model: 'gpt-realtime', voice: 'marin', transcribeModel: 'gpt-4o-mini-transcribe' },
     local: { sttUrl: 'http://127.0.0.1:8000/v1', sttModel: 'Systran/faster-whisper-small', sttApiKeyEnv: '', language: '',
       ttsUrl: 'http://127.0.0.1:8880/v1', ttsModel: 'kokoro', ttsVoice: 'af_heart', ttsApiKeyEnv: '' },
+    // profileId: a VoiceStudio voice profile (empty = the voice bound to client "claude-os" in VoiceStudio, else its default).
+    // transcribe: false listens through voice.local's speech-to-text instead of VoiceStudio's.
+    voicestudio: { url: 'http://127.0.0.1:3900/mcp/', clientId: 'claude-os', profileId: '', language: '', speed: 1, steps: 16,
+      timeoutSec: 180, transcribe: true },
     agentModel: '',
   },
   defaultModel: 'anthropic:claude-opus-5-5',

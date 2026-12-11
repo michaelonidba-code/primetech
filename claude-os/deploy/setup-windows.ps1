@@ -140,12 +140,13 @@ if (-not $cfg.tools.PSObject.Properties['terminal']) {
 }
 if (-not $cfg.PSObject.Properties['voice']) {
   Write-Host ""
-  Write-Host "Live voice (the LIVE button): 1 = OpenAI Realtime (needs OPENAI_API_KEY), 2 = local Whisper + Kokoro, 3 = browser speech only"
-  $vm = Read-Host "Choose 1, 2 or 3 [1]"
-  $mode = switch ($vm) { '2' { 'local' } '3' { 'browser' } default { 'realtime' } }
+  Write-Host "Live voice (the LIVE button): 1 = OpenAI Realtime (needs OPENAI_API_KEY), 2 = local Whisper + Kokoro, 3 = browser speech only, 4 = VoiceStudio (your cloned voice)"
+  $vm = Read-Host "Choose 1, 2, 3 or 4 [1]"
+  $mode = switch ($vm) { '2' { 'local' } '3' { 'browser' } '4' { 'voicestudio' } default { 'realtime' } }
   if ($mode -eq 'realtime' -and -not [Environment]::GetEnvironmentVariable('OPENAI_API_KEY', 'User') -and -not $env:OPENAI_API_KEY) {
     Write-Host "  No OpenAI key is saved yet. Run this setup again and add it, or choose another voice in Ops > Voice." -ForegroundColor Yellow
   }
+  if ($mode -eq 'voicestudio') { Write-Host "  Keep the VoiceStudio app open. Pick which of its voices to use in Ops > Voice." -ForegroundColor Green }
   $cfg | Add-Member -NotePropertyName voice -NotePropertyValue ([ordered]@{ mode = $mode })
   $changed = $true
 }
