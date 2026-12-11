@@ -224,3 +224,25 @@ test('a failed request leaves no dangling message', async () => {
   const tid = ev.find((e) => e.type === 'thread').id;
   assert.equal((await call(`/api/threads/${tid}`)).status, 404);
 });
+
+// ---------- today: TODAY.md in the vault feeds the HUD and dashboard ----------
+test('TODAY.md tasks can be added and ticked, and the week activity is counted', async () => {
+  const st = await (await call('/api/state')).json();
+  assert.ok(st.today.schedule.length >= 3 && st.today.tasks.length >= 3, 'template seeded');
+  assert.equal(st.activity.days.length, 7);
+  assert.ok(st.activity.days[6] >= 1, 'answers given today are counted');
+
+  const added = await (await call('/api/today/task', { method: 'POST', body: { text: 'Call the bank' } })).json();
+  const task = added.tasks.find((t) => t.text === 'Call the bank');
+  assert.ok(task && !task.done);
+  const file = fs.readFileSync(path.join(tmp, 'vault', 'TODAY.md'), 'utf8');
+  assert.match(file, /## Tasks[\s\S]*- \[ \] Call the bank/);
+  assert.ok(file.indexOf('Call the bank') > file.indexOf('- [ ] Daily review'), 'added at the end of the Tasks section');
+
+  const ticked = await (await call('/api/today/toggle', { method: 'POST', body: { line: task.line, text: task.text } })).json();
+  assert.equal(ticked.tasks.find((t) => t.line === task.line).done, true);
+  assert.match(fs.readFileSync(path.join(tmp, 'vault', 'TODAY.md'), 'utf8'), /- \[x\] Call the bank/);
+  // A stale line number (the note was edited elsewhere) is refused instead of ticking the wrong task.
+  assert.equal((await call('/api/today/toggle', { method: 'POST', body: { line: task.line, text: 'Something else' } })).status, 409);
+  assert.equal((await call('/api/today/task', { method: 'POST', body: { text: '   ' } })).status, 400);
+});

@@ -7,6 +7,7 @@ const S = {
   state: null, models: {}, mode: localStorage.mode || 'direct', history: [], threadId: localStorage.thread || '',
   council: JSON.parse(localStorage.council || '[]'), busy: null, energy: 0.15, expanded: new Set(),
   speak: localStorage.speak === '1', wake: localStorage.wake === '1', wakeLock: null,
+  vitals: { cpu: [], mem: [] }, errorAt: 0, mood: 'idle',
 };
 
 async function api(path, { method = 'GET', body } = {}) {
@@ -55,10 +56,10 @@ function showLogin() {
   $('#login').classList.remove('hidden');
   const params = new URLSearchParams(location.hash.slice(1));
   if (params.get('pair')) setLoginMode('pair', params.get('pair'));
-  new Core($('#login-core'), true);
+  if (!loginSphere) loginSphere = new Sphere($('#login-core'), true);
 }
 
-let loginMode = 'key';
+let loginMode = 'key', loginSphere = null;
 function setLoginMode(mode, value = '') {
   loginMode = mode;
   $$('[data-login]').forEach((b) => b.classList.toggle('active', b.dataset.login === mode));
@@ -88,7 +89,8 @@ function connectEvents() {
   es.onopen = () => { pill.textContent = 'LINKED'; pill.className = 'pill ok'; };
   es.onerror = () => { pill.textContent = 'RECONNECTING'; pill.className = 'pill warn'; };
   const on = (ev, fn) => es.addEventListener(ev, (m) => fn(JSON.parse(m.data)));
-  on('telemetry', (t) => { S.state.telemetry = t; renderSystem(); renderPills(); });
+  on('telemetry', (t) => { S.state.telemetry = t; pushVitals(t); renderSystem(); renderPills(); });
+  on('today', (t) => { Object.assign(S.state.today, t); renderToday(); });
   on('devices', (d) => { S.state.devices = d; renderDevices(); renderPills(); });
   on('missions', (m) => { S.state.missions = m; renderMissions(); renderPills(); });
   on('mission', (u) => {
@@ -111,7 +113,7 @@ function connectEvents() {
     const i = S.state.threads.findIndex((x) => x.id === t.id);
     i >= 0 ? Object.assign(S.state.threads[i], t) : S.state.threads.unshift(t);
     S.state.threads.sort((a, b) => b.updatedAt - a.updatedAt);
-    renderThreads();
+    renderThreads(); refreshToday();
     // Another device added to the conversation on screen: show it live.
     if (t.id === S.threadId && !S.busy && t.count !== S.history.length) loadThread(t.id).then(renderHistory);
   });
@@ -119,7 +121,7 @@ function connectEvents() {
   on('skills', ({ skills, runs }) => {
     const before = new Map(S.state.skillRuns.map((r) => [r.id, r.status]));
     S.state.skills = skills; S.state.skillRuns = runs;
-    renderSkills();
+    renderSkills(); refreshToday();
     if (runs.some((r) => r.status === 'done' && before.get(r.id) && before.get(r.id) !== 'done')) refreshVault();
   });
   on('settings', (st) => { S.state.defaultModel = st.defaultModel; if (st.voice) S.state.voice = st.voice; renderEngine(); renderSelects(); renderVoice(); });
@@ -131,6 +133,7 @@ async function refresh() { S.state = await api('/api/state'); renderAll(); }
 function renderAll() {
   renderPills(); renderProviders(); renderAgents(); renderSelects(); renderMissions(); renderDevices(); renderSystem();
   renderMode(); renderHistory(); renderThreads(); renderSkills(); renderVault(); renderEngine(); renderTerminal(); renderVoice();
+  renderToday(); renderVitals();
   S.state.approvals.forEach((a) => handleApproval({ ...a, state: 'pending' }));
   $('#mem-count').textContent = S.state.memory;
 }
@@ -145,6 +148,11 @@ function renderPills() {
   const running = st.missions.filter((m) => m.status === 'running').length;
   set('#pill-missions', `MISSIONS ${running} ACTIVE`, running ? 'hot' : '');
   set('#pill-awake', `AWAKE ${st.keepAwake.active ? 'ON' : 'OFF'}`, st.keepAwake.active ? 'ok' : '');
+  set('#pill-vault', st.vault ? 'VAULT · CONNECTED' : 'VAULT —', st.vault ? 'ok' : '');
+  set('#pill-term', `TERMINAL · ${st.terminal ? 'ON' : 'OFF'}`, st.terminal ? 'ok' : '');
+  $('#dock-term-state').textContent = st.terminal ? 'on' : 'off';
+  $('#stage-foot').textContent = ['V2', st.vault ? 'Connected vault' : 'No vault', st.terminal ? 'Shared terminal' : 'Terminal off', `${online} device${online === 1 ? '' : 's'} online`].join(' · ');
+  renderActivity();
 }
 
 function renderProviders() {
@@ -369,6 +377,7 @@ async function send(text) {
   const model = $('#model-select').value;
   if (mode === 'council' && S.council.length < 2) return toast('Council', 'Pick at least two models above the console.');
   if (!S.history.length) $('#log').innerHTML = '';
+  openTranscript(true);
   S.history.push({ role: 'user', content: text, from: S.state.me.name });
   $('.body', msgEl('user', `You · ${esc(S.state.me.name)}`)).innerHTML = esc(text).replace(/\n/g, '<br>');
   const agent = $('#agent-select').value;
@@ -447,7 +456,7 @@ async function send(text) {
   } catch (err) {
     sq?.cancel();
     if (err.name === 'AbortError') { body.innerHTML = md(answer + '\n\n*[stopped]*'); if (answer) S.history.push({ role: 'assistant', content: answer, meta }); else S.history.pop(); }
-    else { el.classList.add('err'); body.textContent = `⚠ ${err.message}`; S.history.pop(); }
+    else { el.classList.add('err'); body.textContent = `⚠ ${err.message}`; S.history.pop(); S.errorAt = Date.now(); updateChips(); }
   } finally {
     body.classList.remove('cursor');
     S.busy = null;
@@ -585,6 +594,7 @@ function renderSkills() {
       <div class="s">${esc(r.status === 'failed' ? r.error : r.preview || r.input || '')}</div></div>
       <span class="dim small">${ago(r.finishedAt || r.startedAt)}</span><span class="badge status-${r.status}">${r.status}</span></li>`).join('')
     || '<li class="dim small">Runs appear here. Every output is also saved in your second brain.</li>';
+  renderSkillsHud(busy);
 }
 async function startSkill(s, input = '') {
   try {
@@ -593,12 +603,13 @@ async function startSkill(s, input = '') {
     navigator.vibrate?.(30);
   } catch (err) { toast(s.name, err.message); }
 }
-$('#skills').onclick = (e) => {
+$('#skills').onclick = $('#quick-skills').onclick = $('#dash-workflows').onclick = (e) => {
   const ed = e.target.closest('[data-edit-skill]');
   if (ed) return openSkill(ed.dataset.editSkill);
   const b = e.target.closest('[data-skill]');
   if (!b) return;
   const s = S.state.skills.find((x) => x.id === b.dataset.skill);
+  if (!s) return;
   if (b.classList.contains('running')) {
     const r = S.state.skillRuns.find((x) => x.skill === s.id && ['queued', 'running'].includes(x.status));
     if (r && confirm(`${s.name} is running. Stop it?`)) api(`/api/skill-runs/${r.id}/cancel`, { method: 'POST' }).catch((err) => toast(s.name, err.message));
@@ -643,10 +654,9 @@ $('#sk-delete').onclick = async () => {
   if (!editingSkill || !confirm(`Delete the skill "${editingSkill.name}"? Its past outputs stay in the vault.`)) return;
   try { await api(`/api/skills/${editingSkill.id}`, { method: 'DELETE' }); $('#skill-dialog').close(); } catch (err) { toast('Skill', err.message); }
 };
-$('#skill-runs').onclick = async (e) => {
-  const li = e.target.closest('[data-run]');
-  if (!li) return;
-  const r = await api(`/api/skill-runs/${li.dataset.run}`).catch((err) => toast('Run', err.message));
+$('#skill-runs').onclick = $('#hud-runs').onclick = (e) => { const li = e.target.closest('[data-run]'); if (li) openRun(li.dataset.run); };
+async function openRun(id) {
+  const r = await api(`/api/skill-runs/${id}`).catch((err) => toast('Run', err.message));
   if (!r) return;
   if (['queued', 'running'].includes(r.status)) return toast(r.name, 'Still running. You will be notified when it is ready.');
   showView(r.name, `${r.status} · ${new Date(r.finishedAt).toLocaleString()}${r.file ? ` · vault/${r.file}` : ''}${r.input ? ` · input: ${r.input}` : ''}`,
@@ -684,6 +694,7 @@ function renderVault() {
   $('#vault-stats').innerHTML = [['conversations', v.conversations], ['wiki pages', v.wiki], ['outputs', v.outputs]]
     .map(([l, n]) => `<div><b>${n}</b><span>${l}</span></div>`).join('');
   $('#vault-path').innerHTML = `Vault folder: <code>${esc(v.path)}</code>. Open it in Obsidian to browse and edit; agents read and write it as <code>vault/</code>.`;
+  renderDocs(); renderActivity();
   if (!$('#vault-q').value) showVaultList(v.recent.map((f) => ({ path: f.path, lines: [ago(f.mtime)] })), 'Newest outputs will appear here.');
 }
 function showVaultList(items, empty) {
@@ -699,14 +710,13 @@ $('#vault-search').onsubmit = async (e) => {
   if (!q) return refreshVault();
   try { showVaultList(await api(`/api/vault/search?q=${encodeURIComponent(q)}`), 'Nothing in the vault matches.'); } catch (err) { toast('Vault', err.message); }
 };
-$('#vault-list').onclick = async (e) => {
-  const li = e.target.closest('[data-vfile]');
-  if (!li) return;
+async function openVaultFile(path) {
   try {
-    const f = await api(`/api/vault/file?path=${encodeURIComponent(li.dataset.vfile)}`);
+    const f = await api(`/api/vault/file?path=${encodeURIComponent(path)}`);
     showView(f.path.split('/').pop().replace(/\.md$/, ''), `vault/${f.path}`, f.content.replace(/^---[\s\S]*?---\n/, ''), f.path);
   } catch (err) { toast('Vault', err.message); }
-};
+}
+$('#vault-list').onclick = $('#docs').onclick = (e) => { const li = e.target.closest('[data-vfile]'); if (li) openVaultFile(li.dataset.vfile); };
 let viewing = null;
 function showView(title, sub, content, file) {
   viewing = { title, content, file };
@@ -717,7 +727,7 @@ function showView(title, sub, content, file) {
 $('#view-copy').onclick = async () => { try { await navigator.clipboard.writeText(viewing.content); toast('Copied'); } catch { toast('Copy', 'The browser blocked the clipboard.'); } };
 $('#view-discuss').onclick = () => {
   $('#view-dialog').close();
-  goView('console');
+  goView('hud'); openTranscript(true);
   if (!S.busy) { setThread(''); renderHistory(); renderThreads(); }
   if (S.mode === 'council') { S.mode = localStorage.mode = 'agent'; renderMode(); }
   const p = $('#prompt');
@@ -741,6 +751,14 @@ function renderEngine() {
     const off = p && ['no-key', 'not-installed'].includes(p.status);
     return `<button type="button" class="chip ${cur === ref ? 'on' : ''}" data-engine="${esc(ref)}" ${off ? `title="${esc(p.status === 'no-key' ? `Needs ${p.keyEnv}` : `Install the ${p.command} command on the GodEye computer`)}"` : ''}>${esc(label)}${off ? ' ·' : ''}</button>`;
   }).join('');
+  const label = cur === 'auto' ? 'Auto' : (ENGINES.find(([ref]) => ref === cur)?.[1] || cur.split(':').pop());
+  $('#core-mode').textContent = `GodEye core · ${label} mode`;
+  $('#engine-seg').innerHTML = ENGINES.filter(([ref]) => ref === 'auto' || prov[ref.split(':')[0]]).map(([ref, l]) => {
+    const p = prov[ref.split(':')[0]];
+    const off = p && ['no-key', 'not-installed'].includes(p.status);
+    return `<button type="button" class="${cur === ref ? 'on' : ''} ${off ? 'off' : ''}" data-engine="${esc(ref)}" title="${esc(off ? (p.status === 'no-key' ? `Needs ${p.keyEnv}` : `Install the ${p.command} command on the GodEye computer`) : `Use ${l} for everything`)}">${esc(l)}</button>`;
+  }).join('');
+  if (!ENGINES.some(([ref]) => ref === cur)) $('#engine-seg').insertAdjacentHTML('beforeend', `<button type="button" class="on" data-engine="${esc(cur)}">${esc(label)}</button>`);
   const r = S.state.router;
   $('#router-line').textContent = r ? `Auto: saved skill outputs first, then ${r.smallNow} for quick asks, ${r.bigNow} for deep work.` : '';
 }
@@ -749,8 +767,9 @@ async function setEngine(ref) {
   catch (err) { toast('Engine', err.message); }
 }
 $('#engine-select').onchange = (e) => setEngine(e.target.value);
-$('#engine-quick').onclick = (e) => { const b = e.target.closest('[data-engine]'); if (b) setEngine(b.dataset.engine); };
-$('#pill-engine').onclick = () => { goView('ops'); $('#engine-panel').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+$('#engine-quick').onclick = $('#engine-seg').onclick = (e) => { const b = e.target.closest('[data-engine]'); if (b && !b.classList.contains('on')) setEngine(b.dataset.engine); };
+function showPanel(id) { goView('ops'); requestAnimationFrame(() => $(id).scrollIntoView({ behavior: 'smooth', block: 'start' })); }
+$('#pill-engine').onclick = () => showPanel('#engine-panel');
 
 // ================= terminal =================
 let termAc = null;
@@ -1035,7 +1054,14 @@ function renderVoice() {
       : 'Uses the browser\'s own speech. Tap 🎙 to talk, or turn on the wake word. Pick another mode for hands-free live voice.';
   const btn = $('#live');
   btn.classList.toggle('on', LIVE.on);
-  btn.title = v.mode === 'browser' ? 'Live voice: choose a voice mode in Ops → Voice' : LIVE.on ? 'End live voice' : 'Start live voice';
+  btn.title = v.mode === 'browser' ? 'Push to talk (choose a live voice mode in Systems → Voice)' : LIVE.on ? 'End live voice' : 'Start live voice';
+  $('span', btn).textContent = LIVE.on ? 'End live talk' : 'Tap to talk';
+  $('#voice-state').textContent = LIVE.on ? 'Live' : v.mode === 'browser' ? 'Push to talk' : 'Tap to talk';
+  $('#voice-state').classList.toggle('on', LIVE.on);
+  $('#voice-mode-line').textContent = { browser: 'Browser · speech', realtime: `OpenAI Realtime · ${v.voice}`, local: 'Whisper / Kokoro · local speech', voicestudio: 'VoiceStudio · your voice' }[v.mode] || v.mode;
+  $('#voice-hint').textContent = v.mode === 'realtime' ? 'Tap to talk and interrupt any time. Escape ends.'
+    : v.mode === 'browser' ? 'Tap to talk for one message. Escape cancels.' : 'Tap to talk, then pause to send. Escape cancels.';
+  updateChips();
 }
 async function setVoice(body) {
   try { const r = await api('/api/settings', { method: 'POST', body }); S.state.voice = r.voice; renderVoice(); }
@@ -1071,7 +1097,7 @@ $('#live').onclick = () => (LIVE.on ? stopLive() : startLive());
 async function startLive() {
   const v = S.state.voice;
   if (v.mode === 'browser') {
-    toast('Live voice', 'Choose OpenAI Realtime, Whisper + Kokoro or VoiceStudio in Ops → Voice for hands-free talk. Using push-to-talk now.');
+    if (!localStorage.liveHint) { localStorage.liveHint = '1'; toast('Live voice', 'Choose OpenAI Realtime, Whisper + Kokoro or VoiceStudio in Systems → Voice for hands-free talk. Using push-to-talk now.'); }
     return $('#mic').click();
   }
   if (!navigator.mediaDevices?.getUserMedia) return toast('Live voice', 'The microphone needs HTTPS. Open GodEye through its https:// address (see README: HTTPS for your phone).');
@@ -1079,7 +1105,7 @@ async function startLive() {
   stopWakeWord(); rec?.stop();
   LIVE.on = true; LIVE.turn = null;
   $('#live').classList.add('connecting'); renderVoice();
-  goView('console');
+  goView('hud');
   try {
     if (v.mode === 'realtime') await startRealtime(); else await startLocalLive();
     $('#core-state').textContent = 'LIVE';
@@ -1111,6 +1137,7 @@ function meter(stream, gain = 6) {
 }
 // Show a spoken line in the console as it is said.
 function liveLine(role, text, append = false) {
+  openTranscript(true);
   if (!S.history.length && !$('#log .msg.voice')) $('#log').innerHTML = '';
   const key = role === 'user' ? 'userEl' : 'asstEl';
   LIVE.turn ||= {};
@@ -1301,23 +1328,26 @@ function startWakeWord() {
 }
 function stopWakeWord() { const w = wakeRec; wakeRec = null; w?.abort(); }
 
-// ================= mobile nav (Android back button moves between tabs) =================
+// ================= views: HUD, Dashboard, Systems (Android back button moves between them) =================
+const VIEW_ALIAS = { console: 'hud', links: 'ops', skills: 'dash' };
 function goView(view, push = true) {
-  const cur = $('.mobile-nav button.active')?.dataset.go;
-  $$('.mobile-nav button').forEach((x) => x.classList.toggle('active', x.dataset.go === view));
-  $$('.layout .col').forEach((c) => c.classList.toggle('show', c.dataset.view === view));
+  view = VIEW_ALIAS[view] || view;
+  const cur = $('.view.show')?.dataset.view;
+  $$('[data-go]').forEach((x) => x.classList.toggle('active', x.dataset.go === view));
+  $$('.view').forEach((c) => c.classList.toggle('show', c.dataset.view === view));
+  if (view !== 'hud') openTranscript(false, true);
   if (push && view !== cur) {
-    // Console is the root: the back button returns there, and from there it leaves the app.
-    view === 'console' ? history.back() : cur === 'console' ? history.pushState({ view }, '') : history.replaceState({ view }, '');
+    // The HUD is the root: the back button returns there, and from there it leaves the app.
+    view === 'hud' ? history.back() : cur === 'hud' ? history.pushState({ view }, '') : history.replaceState({ view }, '');
   }
 }
-$$('.mobile-nav button').forEach((b) => b.onclick = () => goView(b.dataset.go));
+$$('[data-go]').forEach((b) => b.onclick = () => goView(b.dataset.go));
 window.addEventListener('popstate', (e) => {
   const open = $('dialog[open]');
   if (open) { open.close(); return; }
-  goView(e.state?.view || 'console', false);
+  if ($('.hud-center.open') && mobileMQ.matches) { openTranscript(false); return; }
+  goView(e.state?.view || 'hud', false);
 });
-$('.col-center').classList.add('show');
 const isField = (el) => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'range'].includes(el.type)) || el.tagName === 'SELECT');
 document.addEventListener('focusin', (e) => { if (isField(e.target)) document.body.classList.add('typing'); });
 document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('typing'); }, 50));
@@ -1336,13 +1366,13 @@ function runLaunchAction() {
   sessionStorage.removeItem('launch');
   const l = JSON.parse(raw);
   if (l.shared) {
-    goView('console', false);
+    goView('hud', false);
     const p = $('#prompt');
     p.value = (p.value ? p.value + '\n' : '') + l.shared + '\n\n';
     autosize(); p.focus();
     toast('Shared into GodEye', 'Add what you want done with it, then Send.');
   } else if (l.action === 'voice') {
-    goView('console', false);
+    goView('hud', false);
     $('#mic').click();
   } else if (l.action === 'mission') {
     goView('ops');
@@ -1350,8 +1380,8 @@ function runLaunchAction() {
     $('#m-goal').focus();
   } else if (l.view === 'ops') {
     goView('ops');
-  } else if (l.view === 'skills') {
-    goView('links');
+  } else if (l.view === 'skills' || l.view === 'dash') {
+    goView('dash');
   }
 }
 
@@ -1367,7 +1397,7 @@ if (IS_IOS && !IS_STANDALONE) {
   $('#install-app').classList.remove('hidden');
   if (!localStorage.iosHint) {
     localStorage.iosHint = '1';
-    setTimeout(() => S.state && toast('Install GodEye', 'Open Ops → Add to Home Screen for full screen and notifications.'), 1500);
+    setTimeout(() => S.state && toast('Install GodEye', 'Open Systems → Add to Home Screen for full screen and notifications.'), 1500);
   }
 }
 $('#install-app').onclick = async () => {
@@ -1379,70 +1409,340 @@ $('#install-app').onclick = async () => {
   $('#install-app').classList.add('hidden');
 };
 window.addEventListener('appinstalled', () => toast('Installed', 'GodEye is now in your app drawer.'));
-setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString([], { hour12: false }); }, 1000);
+function tick() {
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  $('#clock').innerHTML = `${p(d.getHours())}:${p(d.getMinutes())}<small>:${p(d.getSeconds())}</small>`;
+  const day = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  if ($('#date').textContent !== day) { $('#date').textContent = day; $('#dash-date').textContent = day; }
+  if (S.state && d.getSeconds() === 0) renderToday();
+}
+tick(); setInterval(tick, 1000);
 
-// ================= the core (animated reactor) =================
-class Core {
+// ================= HUD: state chips, transcript, vitals, week, directives, documents =================
+const pad2 = (n) => String(n).padStart(2, '0');
+const WORKING = /^(THINKING|EXECUTING|CONVENING|TOOL|FUSING|FAST LANE|DEEP THINK|RECALLING|AWAITING)/;
+function currentMood() {
+  const st = $('#core-state').textContent;
+  if (Date.now() - S.errorAt < 5000) return 'error';
+  if (st === 'SPEAKING') return 'speaking';
+  if (/^(LISTENING|TRANSCRIBING|LIVE)/.test(st)) return 'listening';
+  if (WORKING.test(st) || S.busy) return 'working';
+  return 'idle';
+}
+function updateChips() {
+  const m = S.mood = currentMood();
+  $$('#state-chips [data-chip]').forEach((c) => c.classList.toggle('on', c.dataset.chip === m || (c.dataset.chip === 'auto' && LIVE.on)));
+  $('#core-mood').textContent = m.toUpperCase();
+  $('#core-led').className = `core-led ${m}`;
+}
+new MutationObserver(updateChips).observe($('#core-state'), { childList: true, characterData: true, subtree: true });
+setInterval(updateChips, 1000);
+$('#state-chips').onclick = (e) => { if (e.target.dataset.chip === 'auto') $('#live').click(); };
+
+S.motionOff = localStorage.motion === 'off';
+const motionLabel = () => { $('#pause-motion').textContent = S.motionOff ? 'Resume motion' : 'Pause motion'; };
+$('#pause-motion').onclick = () => { S.motionOff = !S.motionOff; localStorage.motion = S.motionOff ? 'off' : 'on'; motionLabel(); };
+motionLabel();
+
+// The transcript slides up over the core. On a phone it fills the screen and the back button closes it.
+const mobileMQ = matchMedia('(max-width: 900px)');
+function placePrompt() {
+  const slot = $(mobileMQ.matches && $('.hud-center').classList.contains('open') ? '#prompt-slot-mobile' : '#prompt-slot');
+  if ($('#prompt-form').parentElement !== slot) slot.append($('#prompt-form'));
+}
+function openTranscript(on, quiet = false) {
+  const c = $('.hud-center');
+  if (c.classList.contains('open') === on) return;
+  c.classList.toggle('open', on);
+  $('#transcript-btn').classList.toggle('primary', on);
+  if (on && mobileMQ.matches && !quiet) history.pushState({ view: 'hud', transcript: true }, '');
+  placePrompt();
+  if (on) scrollLog();
+}
+mobileMQ.addEventListener?.('change', placePrompt);
+placePrompt();
+$('#transcript-btn').onclick = () => { const open = $('.hud-center').classList.contains('open'); open ? closeTranscript() : openTranscript(true); };
+function closeTranscript() { if (mobileMQ.matches && history.state?.transcript) history.back(); else openTranscript(false); }
+$('#transcript-close').onclick = closeTranscript;
+
+// Terminal drawer above the dock.
+function toggleTerm(on = !$('#app').classList.contains('term-open')) {
+  $('#app').classList.toggle('term-open', on);
+  $('#term-drawer').setAttribute('aria-hidden', String(!on));
+  if (on && S.state?.terminal) setTimeout(() => $('#term-cmd').focus(), 60);
+}
+$('#dock-term').onclick = () => toggleTerm();
+$('#term-hide').onclick = () => toggleTerm(false);
+$('#dock-newterm').onclick = $('#open-term').onclick = $('#pill-term').onclick = () => toggleTerm(true);
+$('#dock-talk').onclick = () => $('#live').click();
+$('#dock-vault').onclick = $('#pill-vault').onclick = () => showPanel('#vault-panel');
+$('#voice-more').onclick = () => showPanel('#voice-panel');
+$('#browse-skills').onclick = $('#directives-more').onclick = () => goView('dash');
+$('#more-workflows').onclick = () => showPanel('#skills-panel');
+$('#today-open').onclick = () => openVaultFile('TODAY.md');
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || $('dialog[open]')) return;
+  if (LIVE.on) stopLive();
+  else if (rec) rec.abort();
+  else if (S.busy) S.busy.abort();
+  else if ($('#app').classList.contains('term-open')) toggleTerm(false);
+  else if ($('.hud-center.open')) closeTranscript();
+});
+
+// System vitals: sparklines from the telemetry the server sends every few seconds.
+function pushVitals(t) {
+  const v = S.vitals;
+  v.cpu.push(Math.min(1, t.load / t.cpus)); v.mem.push(t.memUsed / t.memTotal);
+  for (const k of ['cpu', 'mem']) if (v[k].length > 48) v[k].shift();
+  renderVitals();
+}
+function spark(c, data) {
+  const dpr = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, h = c.clientHeight;
+  if (!w || !h) return;
+  c.width = w * dpr; c.height = h * dpr;
+  const x = c.getContext('2d'); x.scale(dpr, dpr);
+  const pts = data.map((v, i) => [data.length > 1 ? (i / (data.length - 1)) * w : w, h - 2 - Math.min(1, v) * (h - 4)]);
+  if (pts.length === 1) pts.unshift([0, pts[0][1]]);
+  const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(60,230,214,.35)'); g.addColorStop(1, 'rgba(60,230,214,0)');
+  x.beginPath(); pts.forEach(([px, py], i) => x[i ? 'lineTo' : 'moveTo'](px, py)); x.lineTo(w, h); x.lineTo(pts[0][0], h); x.closePath(); x.fillStyle = g; x.fill();
+  x.beginPath(); pts.forEach(([px, py], i) => x[i ? 'lineTo' : 'moveTo'](px, py)); x.strokeStyle = '#3ce6d6'; x.lineWidth = 1.4; x.stroke();
+  const [lx, ly] = pts[pts.length - 1];
+  x.beginPath(); x.arc(lx - 2, ly, 2.4, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill();
+}
+function renderVitals() {
+  const t = S.state?.telemetry;
+  if (!t) return;
+  if (!S.vitals.cpu.length) { S.vitals.cpu.push(Math.min(1, t.load / t.cpus)); S.vitals.mem.push(t.memUsed / t.memTotal); }
+  $('#vit-cpu').textContent = `${Math.round(Math.min(1, t.load / t.cpus) * 100)}%`;
+  $('#vit-mem').textContent = `${(t.memUsed / 2 ** 30).toFixed(1)}G`;
+  $('#vit-missions').textContent = t.activeMissions;
+  $('#vit-missions-t').textContent = t.activeMissions ? `${t.activeMissions} running` : 'idle';
+  const up = t.uptime / 3600;
+  $('#vit-up').textContent = `up ${up >= 48 ? `${Math.round(up / 24)}d` : `${up.toFixed(1)}h`}`;
+  spark($('#spark-cpu'), S.vitals.cpu); spark($('#spark-mem'), S.vitals.mem);
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function renderActivity() {
+  const st = S.state, a = st.activity || { days: Array(7).fill(0), total: 0 };
+  const max = Math.max(1, ...a.days);
+  const names = a.days.map((_, i) => DAYS[new Date(Date.now() - (6 - i) * 86400000).getDay()]);
+  const bars = (full) => a.days.map((n, i) => `<div class="${i === 6 ? 'today' : ''}" title="${names[i]}: ${n}">${full ? `<b>${n}</b>` : ''}
+    <i style="height:${Math.max(2, (n / max) * (full ? 72 : 78))}%"></i><span>${full ? names[i] : names[i][0]}</span></div>`).join('');
+  $('#week-bars').innerHTML = bars(false);
+  $('#week-total').textContent = a.total;
+  $('#week-today').textContent = `today ${a.days[6]}`;
+  $('#dash-week').innerHTML = bars(true);
+  $('#dash-week-total').textContent = `${a.total} answers & skill runs`;
+  const v = st.vault || {}, online = st.devices.filter((d) => d.online).length, running = st.missions.filter((m) => m.status === 'running').length;
+  $('#dash-stats').innerHTML = [
+    [st.threads.length, 'Conversations', 'shared by all your devices'],
+    [v.wiki ?? 0, 'Wiki pages', 'in your second brain'],
+    [v.outputs ?? 0, 'Skill outputs', `${(st.skills || []).length} skills ready`],
+    [`${online}/${st.devices.length}`, 'Devices online', `${running} mission${running === 1 ? '' : 's'} running`],
+  ].map(([n, l, s]) => `<div class="card stat-card"><span>${l}</span><b>${esc(n)}</b><small>${esc(s)}</small></div>`).join('');
+  const r = (st.skillRuns || []).find((x) => x.status === 'done');
+  $('#dash-latest').dataset.run = r?.id || '';
+  $('#dash-latest').innerHTML = r
+    ? `<span class="tag">Latest output</span><h4>${esc(r.name)}</h4><p>${esc(r.preview || '')}</p><span class="open">Open · ${ago(r.finishedAt)} →</span>`
+    : '<span class="tag">Latest output</span><h4>Nothing yet</h4><p>Run a workflow below. Its report lands here and in your vault.</p>';
+}
+$('#dash-latest').onclick = () => { const id = $('#dash-latest').dataset.run; if (id) openRun(id); };
+
+let todayTimer = 0;
+function refreshToday() {
+  clearTimeout(todayTimer);
+  todayTimer = setTimeout(async () => {
+    try { const { activity: a, ...t } = await api('/api/today'); S.state.activity = a; S.state.today = t; renderToday(); renderActivity(); } catch { /* offline */ }
+  }, 800);
+}
+function renderToday() {
+  const t = S.state.today;
+  if (!t) return;
+  const open = t.tasks.filter((x) => !x.done);
+  const box = (x, id) => `<input type="checkbox" class="check" id="${id}" data-line="${x.line}" data-text="${esc(x.text)}" ${x.done ? 'checked' : ''}><label for="${id}">${esc(x.text)}</label>`;
+  $('#directives').innerHTML = open.slice(0, 3).map((x, i) => `<li><span class="n">${pad2(i + 1)}</span>${box(x, `dir-${x.line}`)}</li>`).join('')
+    || `<li class="dim small">${t.tasks.length ? 'All directives done.' : 'No tasks yet.'} Add some in the Dashboard.</li>`;
+  $('#dash-tasks').innerHTML = t.tasks.map((x) => `<li class="${x.done ? 'done' : ''}">${box(x, `task-${x.line}`)}</li>`).join('')
+    || '<li class="empty">No tasks. Add one below.</li>';
+  $('#task-count').textContent = t.tasks.length ? `${t.tasks.length - open.length}/${t.tasks.length} done` : '';
+  const d = new Date(), hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  let now = -1;
+  t.schedule.forEach((x, i) => { if (x.time <= hm) now = i; });
+  $('#dash-schedule').innerHTML = t.schedule.map((x, i) => `<li class="${i < now ? 'past' : i === now ? 'now' : ''}"><time>${esc(x.time)}</time><span>${esc(x.text)}</span></li>`).join('')
+    || '<li class="empty">Nothing scheduled. Add lines like "- 09:30 Standup" to TODAY.md, or use Plan today.</li>';
+  const h = t.headlines;
+  const brief = (S.state.skills || []).find((s) => s.id === 'morning-brief') || (S.state.skills || []).find((s) => /brief/.test(s.id));
+  $('#headlines-at').textContent = h?.items.length ? ago(h.at) : '';
+  $('#dash-headlines').innerHTML = h?.items.length ? h.items.map((x) => `<li data-run="${esc(h.run)}">${esc(x)}</li>`).join('')
+    : `<li class="empty">${brief ? `<button type="button" data-skill="${esc(brief.id)}">Run ${esc(brief.name)}</button> to fill this in.` : 'Make a "Morning brief" skill and its bullet points show up here.'}</li>`;
+}
+async function toggleTask(el) {
+  try { Object.assign(S.state.today, await api('/api/today/toggle', { method: 'POST', body: { line: Number(el.dataset.line), text: el.dataset.text } })); renderToday(); }
+  catch (err) { toast('Tasks', err.message); refreshToday(); }
+}
+$('#directives').onchange = $('#dash-tasks').onchange = (e) => { if (e.target.dataset.line) toggleTask(e.target); };
+$('#task-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const i = $('#task-input');
+  if (!i.value.trim()) return;
+  try { Object.assign(S.state.today, await api('/api/today/task', { method: 'POST', body: { text: i.value } })); i.value = ''; renderToday(); }
+  catch (err) { toast('Tasks', err.message); }
+};
+$('#dash-headlines').onclick = (e) => {
+  const b = e.target.closest('[data-skill]');
+  if (b) { const s = S.state.skills.find((x) => x.id === b.dataset.skill); if (s) startSkill(s); return; }
+  const li = e.target.closest('[data-run]');
+  if (li) openRun(li.dataset.run);
+};
+
+function renderDocs() {
+  const v = S.state.vault;
+  $('#docs').innerHTML = v?.recent?.length ? v.recent.slice(0, 4).map((f) => `<li class="item click" data-vfile="${esc(f.path)}"><span class="dim">▤</span><div class="grow">
+    <div class="t">${esc(f.path.split('/').pop().replace(/\.md$/, ''))}</div><div class="s">${esc(f.path.split('/').slice(0, -1).join('/') || 'vault')} · ${ago(f.mtime)}</div></div></li>`).join('')
+    : '<li class="dim small">Notes and outputs appear here.</li>';
+  $('#dock-vault').textContent = v ? `Shared with Obsidian · ${String(v.path).split(/[\\/]/).filter(Boolean).pop()}` : 'Shared with Obsidian';
+}
+
+// Quick access (first four skills), recent runs and the dashboard's workflow buttons.
+const PLAN_TODAY = 'Plan my day. Read vault/TODAY.md and my recent notes, then rewrite the Schedule and Tasks sections of vault/TODAY.md for today. Keep the format: "- HH:MM what" for the schedule and "- [ ] task" for tasks. Then tell me the plan in a few lines.';
+function renderSkillsHud(busy) {
+  const skills = S.state.skills || [], runs = S.state.skillRuns || [];
+  $('#quick-skills').innerHTML = skills.slice(0, 4).map((s) => `<button type="button" class="qs ${busy.has(s.id) ? 'running' : ''}" data-skill="${esc(s.id)}" title="${esc(s.description)}">
+      ${esc(s.name)}<small>${s.schedule ? `⏰ ${esc(s.schedule)} · ` : ''}${esc(s.description)}</small></button>`).join('')
+    || '<p class="dim small">No skills yet. Open Systems → Skills → ✨ From my day.</p>';
+  $('#skill-count').textContent = skills.length;
+  $('#hud-runs').innerHTML = runs.slice(0, 3).map((r) => `<li class="item click run-item" data-run="${esc(r.id)}"><div class="grow"><div class="t">${esc(r.name)}</div>
+      <div class="s">${esc(r.status === 'failed' ? r.error : r.preview || r.input || '')}</div></div>
+      <span class="badge status-${r.status}">${r.status === 'done' ? ago(r.finishedAt) : r.status}</span></li>`).join('')
+    || '<li class="dim small">Nothing has run yet.</li>';
+  $('#dash-workflows').innerHTML = `<button type="button" class="wf" data-action="plan">Plan today<small>An agent fills in TODAY.md: schedule and tasks</small></button>`
+    + skills.map((s) => `<button type="button" class="wf ${busy.has(s.id) ? 'running' : ''}" data-skill="${esc(s.id)}">${esc(s.name)}${s.schedule ? `<span class="sch">⏰ ${esc(s.schedule)}</span>` : ''}
+      <small>${esc(busy.has(s.id) ? 'Running… click to stop' : s.description)}</small></button>`).join('')
+    + '<button type="button" class="wf more" data-action="more">More workflows…<small>Create, edit or schedule skills</small></button>';
+  renderActivity();
+}
+$('#dash-workflows').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-action]')?.dataset.action;
+  if (a === 'more') showPanel('#skills-panel');
+  if (a === 'plan') {
+    if (S.busy) return toast('Plan today', 'Wait for the current answer to finish.');
+    goView('hud');
+    if (S.mode !== 'agent') { S.mode = localStorage.mode = 'agent'; renderMode(); }
+    send(PLAN_TODAY);
+  }
+});
+
+// ================= the core: a rotating particle network =================
+const MOOD_RGB = { idle: [60, 230, 214], listening: [90, 255, 200], working: [255, 190, 90], speaking: [150, 255, 245], error: [255, 77, 109] };
+class Sphere {
   constructor(canvas, standalone = false) {
-    this.c = canvas; this.x = canvas.getContext('2d'); this.t = 0; this.standalone = standalone;
-    this.particles = Array.from({ length: 70 }, () => ({ a: Math.random() * Math.PI * 2, r: 0.4 + Math.random() * 0.6, s: 0.002 + Math.random() * 0.006, z: Math.random() }));
+    this.c = canvas; this.x = canvas.getContext('2d'); this.t = 0; this.rot = 0; this.standalone = standalone;
+    const n = standalone ? 240 : 420, ga = Math.PI * (3 - Math.sqrt(5));
+    this.p = Array.from({ length: n }, (_, i) => {
+      const y = 1 - (i / (n - 1)) * 2, r = Math.sqrt(1 - y * y), th = ga * i;
+      return { x: Math.cos(th) * r, y, z: Math.sin(th) * r, j: Math.random() * Math.PI * 2, hot: Math.random() < 0.05 };
+    });
+    // Link every point to its three nearest neighbours, once.
+    const seen = new Set(), links = [];
+    this.p.forEach((a, i) => {
+      this.p.map((b, j) => [j, (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2]).filter(([j]) => j !== i)
+        .sort((u, v) => u[1] - v[1]).slice(0, 3).forEach(([j]) => { const k = Math.min(i, j) * n + Math.max(i, j); if (!seen.has(k)) { seen.add(k); links.push(i, j); } });
+    });
+    this.links = links;
+    this.sx = new Float32Array(n); this.sy = new Float32Array(n); this.front = new Float32Array(n);
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.col = [...MOOD_RGB.idle];
     requestAnimationFrame(() => this.frame());
   }
   frame() {
+    requestAnimationFrame(() => this.frame());
     const { c, x } = this;
     const dpr = Math.min(2, devicePixelRatio || 1);
     const w = c.clientWidth, h = c.clientHeight;
-    if (!w || !h) { requestAnimationFrame(() => this.frame()); return; }
-    if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
+    if (!w || !h || document.hidden) return;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
     x.setTransform(dpr, 0, 0, dpr, 0, 0);
     x.clearRect(0, 0, w, h);
-    const e = this.standalone ? 0.5 : S.energy;
+    const e = this.standalone ? 0.4 : Math.min(1.4, S.energy);
     if (!this.standalone) S.energy += ((S.busy ? 0.75 : 0.18) - S.energy) * 0.02;
-    this.t += this.reduced ? 0 : 0.012 + e * 0.03;
-    const cx = w / 2, cy = h / 2 - (this.standalone ? 0 : 10), R = Math.min(w, h) * 0.36;
-    const cyan = (a) => `rgba(56,225,255,${a})`;
+    if (!this.reduced && !(S.motionOff && !this.standalone)) { this.t += 0.016; this.rot += 0.0022 + e * 0.009; }
+    const target = MOOD_RGB[this.standalone ? 'idle' : S.mood] || MOOD_RGB.idle;
+    this.col = this.col.map((v, i) => v + (target[i] - v) * 0.06);
+    const [r0, g0, b0] = this.col.map(Math.round), rgb = (a) => `rgba(${r0},${g0},${b0},${a})`;
+    const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.38 * (1 + Math.sin(this.t * 2.2) * 0.015 * (1 + e * 2));
 
-    const g = x.createRadialGradient(cx, cy, 0, cx, cy, R * 1.6);
-    g.addColorStop(0, cyan(0.25 + e * 0.25)); g.addColorStop(0.35, cyan(0.06)); g.addColorStop(1, 'rgba(0,0,0,0)');
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, R * 1.5);
+    g.addColorStop(0, rgb(0.16 + e * 0.12)); g.addColorStop(0.55, rgb(0.04)); g.addColorStop(1, rgb(0));
     x.fillStyle = g; x.fillRect(0, 0, w, h);
 
-    const rings = [[1, 0.6, 2, 0.5], [0.82, -0.9, 1, 0.75], [0.64, 1.4, 3, 0.35], [0.46, -2, 1, 0.9]];
-    rings.forEach(([rf, sp, segs, len], i) => {
-      const r = R * rf, rot = this.t * sp;
-      x.lineWidth = i === 0 ? 1 : 2; x.strokeStyle = cyan(0.25 + e * 0.4);
-      for (let k = 0; k < segs * 2; k++) {
-        const a0 = rot + (k / (segs * 2)) * Math.PI * 2;
-        x.beginPath(); x.arc(cx, cy, r, a0, a0 + (Math.PI / segs) * len); x.stroke();
+    // outer ring with ticks
+    x.strokeStyle = rgb(0.14); x.lineWidth = 1;
+    x.beginPath(); x.arc(cx, cy, R * 1.22, 0, Math.PI * 2); x.stroke();
+    x.strokeStyle = rgb(0.3);
+    for (let k = 0; k < 72; k++) {
+      const a = (k / 72) * Math.PI * 2 - this.rot * 0.5, l = k % 6 ? 3 : 8;
+      x.beginPath(); x.moveTo(cx + Math.cos(a) * R * 1.22, cy + Math.sin(a) * R * 1.22); x.lineTo(cx + Math.cos(a) * (R * 1.22 + l), cy + Math.sin(a) * (R * 1.22 + l)); x.stroke();
+    }
+    x.strokeStyle = rgb(0.45 + e * 0.3); x.lineWidth = 2;
+    x.beginPath(); x.arc(cx, cy, R * 1.22, this.rot * 1.3, this.rot * 1.3 + 0.9); x.stroke();
+    x.beginPath(); x.arc(cx, cy, R * 1.22, this.rot * 1.3 + Math.PI, this.rot * 1.3 + Math.PI + 0.5); x.stroke();
+
+    // project points
+    const cr = Math.cos(this.rot), sr = Math.sin(this.rot), tilt = 0.38, ct = Math.cos(tilt), st = Math.sin(tilt);
+    const { p, sx, sy, front } = this;
+    for (let i = 0; i < p.length; i++) {
+      const q = p[i], d = 1 + Math.sin(this.t * 3 + q.j) * 0.045 * e;
+      const x1 = q.x * cr - q.z * sr, z1 = q.x * sr + q.z * cr;
+      const y2 = q.y * ct - z1 * st, z2 = q.y * st + z1 * ct;
+      const f = 2.6 / (2.6 + z2);
+      sx[i] = cx + x1 * d * R * f; sy[i] = cy + y2 * d * R * f; front[i] = (1 - z2) / 2;
+    }
+    // links, batched in four depth bands
+    const L = this.links;
+    x.lineWidth = 0.7;
+    for (let band = 0; band < 4; band++) {
+      x.beginPath();
+      for (let k = 0; k < L.length; k += 2) {
+        const a = L[k], b = L[k + 1], fr = (front[a] + front[b]) / 2;
+        if (Math.min(3, Math.floor(fr * 4)) !== band) continue;
+        x.moveTo(sx[a], sy[a]); x.lineTo(sx[b], sy[b]);
       }
-    });
-    x.strokeStyle = cyan(0.18);
-    for (let k = 0; k < 60; k++) {
-      const a = (k / 60) * Math.PI * 2 + this.t * 0.2, l = k % 5 ? 4 : 9;
-      x.beginPath(); x.moveTo(cx + Math.cos(a) * R * 1.08, cy + Math.sin(a) * R * 1.08);
-      x.lineTo(cx + Math.cos(a) * (R * 1.08 + l), cy + Math.sin(a) * (R * 1.08 + l)); x.stroke();
+      x.strokeStyle = rgb((0.05 + band * 0.11) * (0.75 + e * 0.35)); x.stroke();
     }
-    for (const p of this.particles) {
-      p.a += p.s * (1 + e * 3);
-      const r = R * (0.3 + p.r * 0.9) + Math.sin(this.t * 2 + p.z * 9) * 4 * e;
-      x.fillStyle = p.z > 0.8 ? `rgba(180,124,255,${0.5 + e * 0.4})` : cyan(0.4 + e * 0.5);
-      x.beginPath(); x.arc(cx + Math.cos(p.a) * r, cy + Math.sin(p.a) * r * 0.92, 1 + p.z * 1.4, 0, Math.PI * 2); x.fill();
+    for (let i = 0; i < p.length; i++) {
+      const fr = front[i], hot = p[i].hot && fr > 0.5;
+      x.fillStyle = hot ? `rgba(255,255,255,${0.6 + 0.4 * Math.sin(this.t * 4 + p[i].j)})` : rgb(0.18 + fr * 0.8);
+      x.beginPath(); x.arc(sx[i], sy[i], (hot ? 1.6 : 0.5) + fr * 1.5, 0, Math.PI * 2); x.fill();
     }
-    const core = R * (0.2 + Math.sin(this.t * 3) * 0.015 * (1 + e * 4));
-    const cg = x.createRadialGradient(cx, cy, 0, cx, cy, core);
-    cg.addColorStop(0, '#ffffff'); cg.addColorStop(0.4, cyan(0.95)); cg.addColorStop(1, cyan(0));
-    x.fillStyle = cg; x.beginPath(); x.arc(cx, cy, core, 0, Math.PI * 2); x.fill();
-    x.strokeStyle = cyan(0.6); x.lineWidth = 1.5;
-    x.beginPath();
-    for (let k = 0; k <= 3; k++) {
-      const a = this.t * -1.2 + (k / 3) * Math.PI * 2;
-      x[k ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * core * 1.5, cy + Math.sin(a) * core * 1.5);
+    const cg = x.createRadialGradient(cx, cy, 0, cx, cy, R * 0.35);
+    cg.addColorStop(0, `rgba(255,255,255,${0.12 + e * 0.12})`); cg.addColorStop(1, rgb(0));
+    x.fillStyle = cg; x.beginPath(); x.arc(cx, cy, R * 0.35, 0, Math.PI * 2); x.fill();
+    if (!this.standalone) this.wave(rgb);
+  }
+  // The voice card's waveform follows the same energy as the core.
+  wave(rgb) {
+    const c = $('#wave'), w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) return;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const x = c.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, h);
+    const active = LIVE.on || ['listening', 'speaking'].includes(S.mood);
+    const amp = (active ? 0.18 + Math.min(1.2, S.energy) * 0.6 : 0.04 + S.energy * 0.08) * (h / 2);
+    for (let k = 0; k < 3; k++) {
+      x.beginPath();
+      for (let px = 0; px <= w; px += 3) {
+        const u = px / w, env = Math.sin(u * Math.PI) ** 1.5;
+        const py = h / 2 + Math.sin(u * (7 + k * 4) * Math.PI + this.t * (3 + k * 1.7)) * amp * env * (1 - k * 0.3);
+        x[px ? 'lineTo' : 'moveTo'](px, py);
+      }
+      x.strokeStyle = rgb(0.85 - k * 0.28); x.lineWidth = k ? 1 : 1.6; x.stroke();
     }
-    x.stroke();
-    requestAnimationFrame(() => this.frame());
   }
 }
-new Core($('#core'));
+new Sphere($('#core'));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();

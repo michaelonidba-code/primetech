@@ -18,13 +18,14 @@ When someone opens this folder in Claude Code and asks to set up GodEye, walk th
    body: numbered steps and the shape of the finished output). Agents running a skill can use `http_get`,
    `read_file`/`write_file`/`list_files` with `vault/...` paths, `vault_search`, `remember`/`recall` and `notify_device`.
    Suggest a schedule only for daily tasks (a morning brief at 07:30, say). The app's "✨ From my day" button does the same.
-5. **Engine.** If `claude` or `codex` is installed, explain the engine switch (Ops → Engine) and the Auto router.
-6. **Voice.** Live voice is set in Ops → Voice: OpenAI Realtime (needs `OPENAI_API_KEY`), local Whisper + Kokoro
+   Their day plan lives in `vault/TODAY.md` (`- HH:MM what` schedule lines, `- [ ] task` lines); the HUD and Dashboard read it.
+5. **Engine.** If `claude` or `codex` is installed, explain the engine switch (the switch at the top, or Systems → Engine) and the Auto router.
+6. **Voice.** Live voice is set in Systems → Voice: OpenAI Realtime (needs `OPENAI_API_KEY`), local Whisper + Kokoro
    (`voice.local` URLs in the config), VoiceStudio (their cloned voice; the VoiceStudio app must be open), or browser speech. Phones need the HTTPS address for the microphone.
 7. **Phone.** Point them to README → "Connect your phone".
 
 ## Layout
 
-- `server/` back end: `index.js` routes, `skills.js`, `vault.js`, `router.js`, `voice.js`, `providers.js`, `agents.js`, `tools.js`, `missions.js`.
+- `server/` back end: `index.js` routes, `skills.js`, `vault.js`, `today.js` (TODAY.md + week activity), `router.js`, `voice.js`, `providers.js`, `agents.js`, `tools.js`, `missions.js`.
 - `public/` web app: `index.html`, `app.js`, `style.css`.
 - `vault/`, `data/`, `workspace/` are user data and are git-ignored.

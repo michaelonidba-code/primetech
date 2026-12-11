@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#03060d">
+<meta name="theme-color" content="#020b0d">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -56,91 +56,152 @@
 <!-- ============ APP ============ -->
 <div id="app" class="app hidden">
   <header class="topbar">
-    <div class="logo"><span class="logo-mark">◉</span> GODEYE</div>
-    <div class="pills">
-      <button class="pill" id="pill-engine" title="Engine: the default model. Click to switch.">ENGINE —</button>
-      <span class="pill" id="pill-links" title="Connected model providers">LINKS —</span>
-      <span class="pill" id="pill-devices" title="Devices online">DEVICES —</span>
-      <span class="pill" id="pill-missions" title="Active missions">MISSIONS —</span>
-      <span class="pill" id="pill-awake" title="Host keep-awake">AWAKE OFF</span>
-      <span class="pill" id="pill-conn">OFFLINE</span>
+    <div class="brand-block">
+      <div class="logo"><span class="logo-mark">◉</span><span class="logo-name">GODEYE</span><span class="ver">V2</span></div>
+      <div class="tagline">Your command center, reimagined</div>
     </div>
-    <div class="clock" id="clock">--:--:--</div>
+    <nav class="views" aria-label="Views">
+      <button data-go="hud" class="active">HUD</button>
+      <button data-go="dash">Dashboard</button>
+      <button data-go="ops">Systems</button>
+    </nav>
+    <div class="seg" id="engine-seg" role="group" aria-label="Engine"></div>
+    <div class="clock-block"><div class="clock" id="clock">--:--</div><div class="date" id="date"></div></div>
   </header>
+  <div class="statusline pills">
+    <span class="core-led" id="core-led"><i></i> CORE · <b id="core-mood">IDLE</b></span>
+    <span class="pill" id="pill-conn">OFFLINE</span>
+    <button class="pill" id="pill-engine" title="Engine: the default model. Click to switch.">ENGINE —</button>
+    <button class="pill" id="pill-vault" title="Your second brain (an Obsidian vault)">VAULT —</button>
+    <button class="pill" id="pill-term" title="Shared terminal">TERMINAL —</button>
+    <span class="pill" id="pill-links" title="Connected model providers">LINKS —</span>
+    <span class="pill" id="pill-devices" title="Devices online">DEVICES —</span>
+    <span class="pill" id="pill-missions" title="Active missions">MISSIONS —</span>
+    <span class="pill" id="pill-awake" title="Host keep-awake">AWAKE OFF</span>
+  </div>
 
   <main class="layout">
-    <!-- LEFT -->
-    <aside class="col col-left" data-view="links">
-      <section class="panel" id="skills-panel">
-        <header class="panel-h"><h2>Skills</h2>
-          <div class="row tight"><button class="btn small" id="forge-btn" title="Describe your day and get skills for it">✨ From my day</button>
-          <button class="icon-btn" id="new-skill" title="New skill">＋</button></div></header>
-        <div id="skills" class="skill-grid"></div>
-        <h3 class="sub-h">Recent runs</h3>
-        <ul id="skill-runs" class="list"></ul>
-      </section>
-      <section class="panel" id="vault-panel">
-        <header class="panel-h"><h2>Second brain</h2><button class="icon-btn" id="vault-refresh" title="Refresh">⟳</button></header>
-        <div class="vault-stats" id="vault-stats"></div>
-        <form id="vault-search" class="row"><input id="vault-q" placeholder="Search notes, conversations, outputs" enterkeyhint="search"><button class="btn small">Search</button></form>
-        <ul id="vault-list" class="list"></ul>
-        <p class="hint" id="vault-path"></p>
-      </section>
-      <section class="panel">
-        <header class="panel-h"><h2>Neural links</h2><button class="icon-btn" id="refresh-models" title="Discover models">⟳</button></header>
-        <ul id="providers" class="list"></ul>
-        <p class="hint">Add API keys as environment variables, or start Ollama / LM Studio for local models. See README.</p>
-      </section>
-      <section class="panel">
-        <header class="panel-h"><h2>Agents</h2><button class="icon-btn" id="new-agent" title="New agent">＋</button></header>
-        <ul id="agents" class="list"></ul>
-      </section>
-      <section class="panel">
-        <header class="panel-h"><h2>Memory</h2></header>
-        <p class="stat"><b id="mem-count">0</b> facts stored</p>
-        <form id="mem-form" class="row">
-          <input id="mem-key" placeholder="key" required>
-          <input id="mem-val" placeholder="value" required>
-          <button class="btn small">Save</button>
-        </form>
-      </section>
-    </aside>
+    <!-- ============ HUD ============ -->
+    <section class="view view-hud show" data-view="hud">
+      <aside class="hud-side hud-left">
+        <section class="panel">
+          <header class="panel-h"><h2>System vitals</h2><span class="dim mono small" id="vit-up"></span></header>
+          <div class="vital"><span>CPU</span><canvas id="spark-cpu" aria-hidden="true"></canvas><b id="vit-cpu">–</b></div>
+          <div class="vital"><span>Memory</span><canvas id="spark-mem" aria-hidden="true"></canvas><b id="vit-mem">–</b></div>
+          <div class="vital"><span>Missions</span><div class="vital-txt dim" id="vit-missions-t">idle</div><b id="vit-missions">0</b></div>
+        </section>
+        <section class="panel">
+          <header class="panel-h"><h2>GodEye · this week</h2><span class="dim mono small" id="week-today"></span></header>
+          <div class="gauge"><b id="week-total">0</b><span>answers &amp; skill runs</span></div>
+          <div class="week-bars" id="week-bars"></div>
+        </section>
+        <section class="panel">
+          <header class="panel-h"><h2>Directives · top 3</h2><button class="icon-btn small" id="directives-more" title="All tasks">↗</button></header>
+          <ul class="directives" id="directives"></ul>
+        </section>
+        <section class="panel">
+          <header class="panel-h"><h2>Documents</h2><button class="btn small" id="transcript-btn">Transcript</button></header>
+          <ul class="list docs" id="docs"></ul>
+        </section>
+      </aside>
 
-    <!-- CENTER -->
-    <section class="col col-center" data-view="console">
-      <div class="core-wrap">
-        <canvas id="core" aria-hidden="true"></canvas>
-        <div class="core-status"><div id="core-state">STANDBY</div><div id="core-sub" class="dim">all systems nominal</div></div>
-      </div>
-      <section class="panel console">
-        <header class="panel-h console-h">
-          <div class="tabs" role="tablist">
-            <button class="tab active" data-mode="direct">Direct</button>
-            <button class="tab" data-mode="agent">Agent</button>
-            <button class="tab" data-mode="council">Council</button>
+      <section class="hud-center">
+        <div class="stage">
+          <canvas id="core" aria-hidden="true"></canvas>
+          <div class="stage-text">
+            <h1 class="core-title">GODEYE</h1>
+            <div class="core-subtitle" id="core-mode">GodEye core</div>
+            <div class="state-chips" id="state-chips">
+              <span data-chip="idle">Idle</span><span data-chip="listening">Listening</span><span data-chip="working">Working</span>
+              <span data-chip="speaking">Speaking</span><span data-chip="error">Error</span><button type="button" data-chip="auto" title="Hands-free live voice">Auto</button>
+            </div>
+            <div class="core-status"><span id="core-state">STANDBY</span><span class="sep">·</span><span id="core-sub" class="dim">all systems nominal</span>
+              <button type="button" class="link-btn" id="pause-motion">Pause motion</button></div>
           </div>
-          <div class="console-opts">
-            <select id="thread-select" title="Conversations (shared by all your devices)"></select>
-            <select id="model-select" title="Model"></select>
-            <select id="agent-select" title="Agent" class="hidden"></select>
-            <button class="icon-btn" id="clear-chat" title="New conversation">＋</button>
-            <button class="icon-btn" id="delete-chat" title="Delete this conversation">🗑</button>
-          </div>
-        </header>
-        <div id="council-picker" class="chips hidden" aria-label="Council models"></div>
-        <div id="log" class="log" aria-live="polite"></div>
-        <form id="prompt-form" class="prompt">
-          <button type="button" class="live-btn" id="live" title="Live voice: talk hands-free (set it up in Ops → Voice)"><i></i>LIVE</button>
-          <button type="button" class="icon-btn mic" id="mic" title="Voice input (hold or tap)">🎙</button>
-          <textarea id="prompt" rows="1" placeholder="Ask anything…" title="Enter to send, Shift+Enter for a new line"></textarea>
-          <button type="button" class="btn danger hidden" id="stop">Stop</button>
-          <button type="submit" class="btn primary" id="send">Send</button>
-        </form>
+          <div class="stage-foot" id="stage-foot">V2</div>
+        </div>
+        <section class="panel console" id="console">
+          <header class="panel-h console-h">
+            <h2>Transcript</h2>
+            <div class="tabs" role="tablist">
+              <button class="tab active" data-mode="direct">Direct</button>
+              <button class="tab" data-mode="agent">Agent</button>
+              <button class="tab" data-mode="council">Council</button>
+            </div>
+            <div class="console-opts">
+              <select id="thread-select" title="Conversations (shared by all your devices)"></select>
+              <select id="model-select" title="Model"></select>
+              <select id="agent-select" title="Agent" class="hidden"></select>
+              <button class="icon-btn" id="clear-chat" title="New conversation">＋</button>
+              <button class="icon-btn" id="delete-chat" title="Delete this conversation">🗑</button>
+              <button class="icon-btn" id="transcript-close" title="Hide transcript">⌄</button>
+            </div>
+          </header>
+          <div id="council-picker" class="chips hidden" aria-label="Council models"></div>
+          <div id="log" class="log" aria-live="polite"></div>
+          <div id="prompt-slot-mobile"></div>
+        </section>
       </section>
+
+      <aside class="hud-side hud-right">
+        <section class="panel">
+          <header class="panel-h"><h2>Skills · quick access</h2></header>
+          <div class="quick" id="quick-skills"></div>
+          <button class="browse" id="browse-skills">Browse all skills <b id="skill-count">0</b> ↗</button>
+          <h3 class="sub-h">Runs in the background · reports appear here</h3>
+          <ul class="list" id="hud-runs"></ul>
+        </section>
+        <section class="panel voice-card">
+          <header class="panel-h"><h2>Voice</h2><span class="voice-state" id="voice-state">Tap to talk</span><button class="icon-btn" id="voice-more" title="Voice settings">•••</button></header>
+          <canvas id="wave" aria-hidden="true"></canvas>
+          <button type="button" class="live-btn" id="live" title="Live voice"><i></i><span>Tap to talk</span></button>
+          <div class="voice-mode-line" id="voice-mode-line"></div>
+          <p class="dim small voice-hint" id="voice-hint">Tap to talk, then pause to send. Escape cancels.</p>
+          <div id="prompt-slot">
+            <form id="prompt-form" class="prompt">
+              <button type="button" class="icon-btn mic" id="mic" title="Push to talk: one spoken message">🎙</button>
+              <textarea id="prompt" rows="1" placeholder="Ask…" title="Enter to send, Shift+Enter for a new line"></textarea>
+              <button type="button" class="btn danger hidden" id="stop">Stop</button>
+              <button type="submit" class="btn primary" id="send">Send</button>
+            </form>
+          </div>
+        </section>
+      </aside>
     </section>
 
-    <!-- RIGHT -->
-    <aside class="col col-right" data-view="ops">
+    <!-- ============ DASHBOARD ============ -->
+    <section class="view view-dash" data-view="dash">
+      <div class="dash">
+        <div class="dash-head"><h2>Overview</h2><span class="mono dim" id="dash-date"></span></div>
+        <section class="card c8">
+          <header class="card-h"><h3>This week</h3><span id="dash-week-total"></span></header>
+          <div class="dash-week" id="dash-week"></div>
+        </section>
+        <section class="card c4 latest" id="dash-latest"></section>
+        <div class="c12 stats" id="dash-stats"></div>
+        <section class="card c12">
+          <header class="card-h"><h3>Workflows</h3><button class="card-link" id="more-workflows">More workflows…</button></header>
+          <div class="workflows" id="dash-workflows"></div>
+        </section>
+        <section class="card c4">
+          <header class="card-h"><h3>Today</h3><button class="card-link" id="today-open" title="Open TODAY.md">Edit</button></header>
+          <ul class="schedule" id="dash-schedule"></ul>
+        </section>
+        <section class="card c4">
+          <header class="card-h"><h3>Tasks</h3><span id="task-count"></span></header>
+          <ul class="tasks" id="dash-tasks"></ul>
+          <form id="task-form" class="task-add"><input id="task-input" placeholder="Add a task" maxlength="200" enterkeyhint="done"><button>Add</button></form>
+        </section>
+        <section class="card c4">
+          <header class="card-h"><h3>Morning headlines</h3><span id="headlines-at"></span></header>
+          <ul class="headlines" id="dash-headlines"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ============ SYSTEMS ============ -->
+    <section class="view view-ops" data-view="ops">
+      <div class="masonry">
       <section class="panel">
         <header class="panel-h"><h2>Missions</h2><button class="icon-btn" id="new-mission-toggle" title="New mission">＋</button></header>
         <form id="mission-form" class="stack hidden">
@@ -159,12 +220,6 @@
         <ul id="missions" class="list missions"></ul>
       </section>
 
-      <section class="panel" data-view="devices">
-        <header class="panel-h"><h2>Devices</h2><button class="btn small" id="pair-btn">Pair new</button></header>
-        <div id="pair-box" class="pair hidden"></div>
-        <ul id="devices" class="list"></ul>
-      </section>
-
       <section class="panel" id="engine-panel">
         <header class="panel-h"><h2>Engine</h2></header>
         <label class="mini block">Default model for chat, agents, missions and skills
@@ -175,7 +230,7 @@
 
       <section class="panel" id="voice-panel">
         <header class="panel-h"><h2>Voice</h2></header>
-        <label class="mini block">Live voice (the LIVE button in the console)
+        <label class="mini block">Live voice (Tap to talk on the HUD)
           <select id="voice-mode">
             <option value="browser">Browser speech (push to talk, free)</option>
             <option value="realtime">OpenAI Realtime (live, interruptible)</option>
@@ -195,15 +250,25 @@
         <p class="dim small" id="voice-line"></p>
       </section>
 
-      <section class="panel" id="terminal-panel">
-        <header class="panel-h"><h2>Terminal</h2><button class="icon-btn" id="term-clear" title="Clear">⌫</button></header>
-        <pre id="term-out" class="term-out"></pre>
-        <form id="term-form" class="term-in"><span class="dim">❯</span><input id="term-cmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="command (runs in the vault)"><button class="btn small danger hidden" type="button" id="term-stop">Stop</button></form>
-        <p class="hint hidden" id="term-off">The terminal is off. To turn it on, set <code>"tools": { "terminal": { "enabled": true } }</code> in <code>config/godeye.json</code> and restart GodEye. Anyone signed in to GodEye can then run commands on this computer.</p>
+      <section class="panel" id="skills-panel">
+        <header class="panel-h"><h2>Skills</h2>
+          <div class="row tight"><button class="btn small" id="forge-btn" title="Describe your day and get skills for it">✨ From my day</button>
+          <button class="icon-btn" id="new-skill" title="New skill">＋</button></div></header>
+        <div id="skills" class="skill-grid"></div>
+        <h3 class="sub-h">Recent runs</h3>
+        <ul id="skill-runs" class="list"></ul>
+      </section>
+
+      <section class="panel" id="vault-panel">
+        <header class="panel-h"><h2>Second brain</h2><button class="icon-btn" id="vault-refresh" title="Refresh">⟳</button></header>
+        <div class="vault-stats" id="vault-stats"></div>
+        <form id="vault-search" class="row"><input id="vault-q" placeholder="Search notes, conversations, outputs" enterkeyhint="search"><button class="btn small">Search</button></form>
+        <ul id="vault-list" class="list"></ul>
+        <p class="hint" id="vault-path"></p>
       </section>
 
       <section class="panel">
-        <header class="panel-h"><h2>System</h2></header>
+        <header class="panel-h"><h2>System</h2><button class="btn small" id="open-term">⌘ Terminal</button></header>
         <div class="meter"><span>CPU load</span><div class="bar"><i id="cpu-bar"></i></div><b id="cpu-val">–</b></div>
         <div class="meter"><span>Memory</span><div class="bar"><i id="ram-bar"></i></div><b id="ram-val">–</b></div>
         <p class="dim small" id="host-line"></p>
@@ -221,13 +286,59 @@
           <button class="btn small ghost" id="logout">Disconnect this device</button>
         </div>
       </section>
-    </aside>
+
+      <section class="panel" data-view="devices">
+        <header class="panel-h"><h2>Devices</h2><button class="btn small" id="pair-btn">Pair new</button></header>
+        <div id="pair-box" class="pair hidden"></div>
+        <ul id="devices" class="list"></ul>
+      </section>
+
+      <section class="panel">
+        <header class="panel-h"><h2>Neural links</h2><button class="icon-btn" id="refresh-models" title="Discover models">⟳</button></header>
+        <ul id="providers" class="list"></ul>
+        <p class="hint">Add API keys as environment variables, or start Ollama / LM Studio for local models. See README.</p>
+      </section>
+
+      <section class="panel">
+        <header class="panel-h"><h2>Agents</h2><button class="icon-btn" id="new-agent" title="New agent">＋</button></header>
+        <ul id="agents" class="list"></ul>
+      </section>
+
+      <section class="panel">
+        <header class="panel-h"><h2>Memory</h2></header>
+        <p class="stat"><b id="mem-count">0</b> facts stored</p>
+        <form id="mem-form" class="row">
+          <input id="mem-key" placeholder="key" required>
+          <input id="mem-val" placeholder="value" required>
+          <button class="btn small">Save</button>
+        </form>
+      </section>
+      </div>
+    </section>
   </main>
 
+  <!-- terminal drawer, opened from the dock -->
+  <div class="drawer" id="term-drawer" aria-hidden="true">
+    <section class="panel" id="terminal-panel">
+      <header class="panel-h"><h2>Terminal · runs in the vault</h2><div class="row tight"><button class="icon-btn" id="term-clear" title="Clear">⌫</button><button class="icon-btn" id="term-hide" title="Hide">⌄</button></div></header>
+      <pre id="term-out" class="term-out"></pre>
+      <form id="term-form" class="term-in"><span class="dim">❯</span><input id="term-cmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="command (runs in the vault)"><button class="btn small danger hidden" type="button" id="term-stop">Stop</button></form>
+      <p class="hint hidden" id="term-off">The terminal is off. To turn it on, set <code>"tools": { "terminal": { "enabled": true } }</code> in <code>config/godeye.json</code> and restart GodEye. Anyone signed in to GodEye can then run commands on this computer.</p>
+    </section>
+  </div>
+
+  <footer class="dock">
+    <button class="dock-btn" id="dock-term">⌘ Terminal <b id="dock-term-state">off</b> <span class="caret">⌃</span></button>
+    <button class="dock-btn" id="dock-vault">Shared with Obsidian</button>
+    <span class="grow"></span>
+    <button class="dock-btn" id="dock-talk">🎙 Tap to talk</button>
+    <button class="dock-btn accent" id="dock-newterm">＋ New command</button>
+  </footer>
+
   <nav class="mobile-nav">
-    <button data-go="console" class="active">Console</button>
-    <button data-go="ops">Ops</button>
-    <button data-go="links">Skills</button>
+    <button data-go="hud" class="active">HUD</button>
+    <button data-go="dash">Dashboard</button>
+    <button data-go="ops">Systems</button>
   </nav>
 </div>
 

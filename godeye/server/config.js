@@ -23,7 +23,7 @@ const DEFAULTS = {
     local: { sttUrl: 'http://127.0.0.1:8000/v1', sttModel: 'Systran/faster-whisper-small', sttApiKeyEnv: '', language: '',
       ttsUrl: 'http://127.0.0.1:8880/v1', ttsModel: 'kokoro', ttsVoice: 'af_heart', ttsApiKeyEnv: '' },
     // profileId: a VoiceStudio voice profile (empty = the voice bound to client "godeye" in VoiceStudio, else its default).
-    // steps: 8 fast, 16 balanced, 32 best quality (also set in Ops > Voice). transcribe: false listens through voice.local's speech-to-text instead of VoiceStudio's.
+    // steps: 8 fast, 16 balanced, 32 best quality (also set in Systems > Voice). transcribe: false listens through voice.local's speech-to-text instead of VoiceStudio's.
     voicestudio: { url: 'http://127.0.0.1:3900/mcp/', clientId: 'godeye', profileId: '', language: '', speed: 1, steps: 8,
       timeoutSec: 180, transcribe: true },
     agentModel: '',

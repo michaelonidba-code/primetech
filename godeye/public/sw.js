@@ -1,5 +1,5 @@
 // Caches the app shell so GodEye opens instantly and installs as an app. API calls always go to the network.
-const CACHE = 'godeye-v6';
+const CACHE = 'godeye-v7';
 const SHELL = ['/', '/index.html', '/style.css', '/app.js', '/icon.svg', '/manifest.webmanifest',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-192.png', '/icons/maskable-512.png', '/icons/badge-96.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });

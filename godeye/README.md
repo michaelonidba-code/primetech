@@ -6,7 +6,9 @@ a live terminal. It keeps working on long jobs in the background, even while you
 
 *GodEye is a personal project. It is not made or endorsed by Anthropic; it uses Claude, among other models, through the public API.*
 
-![Desktop](docs/desktop.png)
+![The HUD](docs/desktop.png)
+
+![The dashboard](docs/dashboard.png)
 
 ## The three layers
 
@@ -21,16 +23,27 @@ GodEye follows the "AI operating system" design: a **skill backbone**, a **secon
    `vault/outputs/skills/`, and the **Compile wiki** skill distils them into linked pages in `vault/wiki/`
    (Karpathy's raw → wiki layout, with an `index.md` in each folder and `AGENTS.md` at the root to tell every agent how the vault works).
    Agents read and write it as `vault/…` and can search it. It is a plain folder: open it in **Obsidian**, or point GodEye at the Obsidian vault you already have.
-3. **Interface: one dashboard on every device.** Skill buttons and recent runs, the vault with search, the chat console,
-   missions, devices, a built-in **terminal**, a one-click **engine switch**, and **live voice**.
+3. **Interface: the same three views on every device.**
+   * **HUD**: the GodEye core (a live particle sphere that shows whether it is idle, listening, working or speaking), system vitals,
+     this week's activity, your top 3 directives, recent documents, quick-access skills, the voice card and the transcript.
+     The bottom dock opens the shared **terminal** and the vault.
+   * **Dashboard**: light cards with the week's activity, the latest output, stats, every workflow as a button
+     (plus **Plan today**), today's schedule, tasks and morning headlines.
+   * **Systems**: missions, the **engine switch**, voice settings, the full skills panel, the vault with search, devices, models, agents and memory.
 
-**Live voice.** Tap **LIVE** in the console and talk. Choose the voice in **Ops → Voice**:
+   The engine switch (Auto, Claude Code, Codex, Claude API) also sits at the top of every view.
+
+**Today.** The schedule and tasks come from `vault/TODAY.md`, a plain note: `- 09:30 Standup` lines are the schedule and
+`- [ ] Inbox triage` lines are tasks. Edit it in Obsidian, tick tasks in the app, or press **Plan today** and an agent fills it in.
+The morning headlines are the bullet points of your newest **Morning brief**.
+
+**Live voice.** Tap **Tap to talk** on the HUD's voice card and talk; Escape ends it. Choose the voice in **Systems → Voice**:
 
 | Mode | What it is | Needs |
 |---|---|---|
 | **OpenAI Realtime** | Speech to speech, answers in about a second, and you can interrupt it. It can run your skills, read their outputs ("what's in my morning brief?"), search your notes, and hand harder requests to GodEye's agents. Every exchange is saved to your second brain. | `OPENAI_API_KEY` on the GodEye computer. Billed by OpenAI per minute of audio. |
 | **Whisper + Kokoro** | Hands-free and turn-based: it listens, sends what you said when you pause, answers through your chosen engine, and reads the answer aloud. Everything can stay on your computer. | A Whisper server and a Kokoro server (see below), or any OpenAI-compatible speech endpoints. |
-| **VoiceStudio** | Like Whisper + Kokoro, but it answers in a voice you cloned or designed in the [VoiceStudio](https://github.com/debpalash/VoiceStudio) app, and listens through VoiceStudio's own speech recognition. Pick the voice in Ops → Voice. | The VoiceStudio app open on the GodEye computer (its MCP server at `http://127.0.0.1:3900/mcp/`). |
+| **VoiceStudio** | Like Whisper + Kokoro, but it answers in a voice you cloned or designed in the [VoiceStudio](https://github.com/debpalash/VoiceStudio) app, and listens through VoiceStudio's own speech recognition. Pick the voice in Systems → Voice. | The VoiceStudio app open on the GodEye computer (its MCP server at `http://127.0.0.1:3900/mcp/`). |
 | **Browser speech** | The free built-in option: push-to-talk, the "Hey GodEye" wake word, and spoken answers. | Nothing. |
 
 The microphone needs HTTPS on phones (see "HTTPS for your phone"). The API key stays on the server: the browser gets a key that expires after 10 minutes.
@@ -125,8 +138,8 @@ The terminal prints the URLs and your **access key**. Open the URL, paste the ke
 Installed from Chrome, GodEye becomes a real Android app (a WebAPK): it has its own icon in the app drawer, opens full screen, and shows up in recent apps.
 
 * **Share into GodEye:** in any app, tap Share → **GodEye**. The text or link lands in the prompt, ready for you to say what to do with it.
-* **App shortcuts:** long-press the GodEye icon for **Voice**, **New mission** and **Ops**.
-* **Back button** returns from Ops or Links to the Console, then leaves the app.
+* **App shortcuts:** long-press the GodEye icon for **Voice**, **New mission**, **Dashboard** and **Systems**.
+* **Back button** closes the transcript, returns from the Dashboard or Systems to the HUD, then leaves the app.
 * **Notifications** (over HTTPS) vibrate, and approvals have **Approve / Deny** buttons right in the notification shade.
 * Chrome only offers **Install app** over HTTPS or on `localhost`. Use Tailscale (next section) for the phone.
 
@@ -256,7 +269,7 @@ To use a skill you wrote for Claude Code, copy its folder into `vault/skills/`.
 * It controls the computer it runs on, through the tools above. On a phone it can notify, ping and take commands. It cannot control other apps on the phone; iOS and Android do not allow that for web apps. There is no Play Store APK: on Android, Chrome's install builds the app for you.
 * Push notifications need HTTPS (see above). On iPhone and iPad they work only after GodEye is added to the home screen (iOS 16.4 or later), and iOS shows no Approve/Deny buttons: tapping opens the app.
 * Missions spend API credits on every cycle. Set `maxCycles` with your budget in mind. Scheduled skills spend credits every day they run.
-* Live voice with OpenAI Realtime is OpenAI's model, not Claude; it hands real work to your GodEye engine through tools. Whisper + Kokoro and VoiceStudio are turn-based. Turn on **Interrupt by talking** in Ops → Voice to cut an answer off by speaking (it ignores quiet sounds, so speak up; on a loud speaker without headphones it may cut itself off). **Answer after a pause of** sets how long a silence ends your turn. Server voices (VoiceStudio, Kokoro) start speaking after the first sentence and make the rest while it plays; live turns ask the model for short spoken answers, and with **Fast routing for spoken questions** on, the Auto router skips its classifier call for them. VoiceStudio's Speed / quality setting (Fast, Balanced, Best) trades speed for sound.
+* Live voice with OpenAI Realtime is OpenAI's model, not Claude; it hands real work to your GodEye engine through tools. Whisper + Kokoro and VoiceStudio are turn-based. Turn on **Interrupt by talking** in Systems → Voice to cut an answer off by speaking (it ignores quiet sounds, so speak up; on a loud speaker without headphones it may cut itself off). **Answer after a pause of** sets how long a silence ends your turn. Server voices (VoiceStudio, Kokoro) start speaking after the first sentence and make the rest while it plays; live turns ask the model for short spoken answers, and with **Fast routing for spoken questions** on, the Auto router skips its classifier call for them. VoiceStudio's Speed / quality setting (Fast, Balanced, Best) trades speed for sound.
 * There is no Obsidian plugin; GodEye and Obsidian share the vault folder instead.
 * Claude Code and Codex engines answer as a whole, not token by token, and need their command (`claude`, `codex`) installed and signed in on the GodEye computer.
 
@@ -282,6 +295,6 @@ server/
   voice.js      live voice: OpenAI Realtime sessions and tools, Whisper/Kokoro speech
   voicestudio.js VoiceStudio MCP client: cloned-voice speech and transcription
   keepawake.js  OS-level sleep prevention
-public/         the web app (no build step): HUD, console, missions, devices, voice
+public/         the web app (no build step): HUD, Dashboard and Systems views
 deploy/         always-on service files for Linux, macOS and Windows
 ```

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { truncate } from './util.js';
+import { TODAY_FILE, TODAY_TEMPLATE } from './today.js';
 
 const DIRS = ['raw', 'raw/conversations', 'wiki', 'outputs', 'outputs/skills', 'skills'];
 
@@ -51,6 +52,7 @@ export class Vault {
     for (const d of DIRS) fs.mkdirSync(path.join(this.dir, d), { recursive: true });
     const put = (rel, text) => { const f = path.join(this.dir, rel); if (!fs.existsSync(f)) fs.writeFileSync(f, text); };
     put('AGENTS.md', AGENTS_MD);
+    put(TODAY_FILE, TODAY_TEMPLATE);
     for (const [d, text] of Object.entries(INDEX)) put(path.join(d, 'index.md'), text);
   }
 
@@ -87,7 +89,9 @@ export class Vault {
   context() {
     const read = (rel, max) => { try { return truncate(fs.readFileSync(this.resolve(rel), 'utf8'), max); } catch { return ''; } };
     return `\n\n## Second brain (vault)\nYour long-term memory is a Markdown vault. File tools reach it with paths that start with "vault/" ` +
-      `(for example vault/wiki/index.md). Read the relevant index.md before searching; save lasting knowledge to vault/wiki/.\n\n` +
+      `(for example vault/wiki/index.md). Read the relevant index.md before searching; save lasting knowledge to vault/wiki/. ` +
+      `vault/TODAY.md is the user's day: schedule lines "- HH:MM what" and tasks "- [ ] task" (the HUD shows them); ` +
+      `update it when asked to plan the day or add a task.\n\n` +
       `### vault/AGENTS.md\n${read('AGENTS.md', 4000)}\n\n### vault/index.md\n${read('index.md', 3000)}`;
   }
 
