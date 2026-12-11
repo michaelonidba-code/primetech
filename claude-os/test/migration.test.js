@@ -17,7 +17,7 @@ test('a NEXUS install keeps its key and agents, with the built-in agent renamed'
     mine: { id: 'mine', name: 'My NEXUS helper', icon: '*', model: '', tools: [], system: 'Mine.' },
   } }));
   const cfgFile = path.join(tmp, 'nexus.json');
-  fs.writeFileSync(cfgFile, JSON.stringify({ port: 0, host: '127.0.0.1', dataDir: data, workspace: path.join(tmp, 'ws') }));
+  fs.writeFileSync(cfgFile, JSON.stringify({ port: 0, host: '127.0.0.1', dataDir: data, workspace: path.join(tmp, 'ws'), vault: path.join(tmp, 'vault') }));
   process.env.NEXUS_PORT = '0';
   const core = createClaudeOS(loadConfig(cfgFile));
   delete process.env.NEXUS_PORT;

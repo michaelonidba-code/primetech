@@ -52,7 +52,8 @@ export function makeAgentRunner(core) {
     const model = modelOverride || agent.model || cfg.defaultModel;
     const tools = availableTools(cfg, agent.tools);
     const system = agent.system + (tools.length ? toolPrompt(tools) : '') +
-      `\n\nCurrent time: ${new Date().toISOString()}. Workspace files live under the Claude OS workspace directory.`;
+      `\n\nCurrent time: ${new Date().toISOString()}. Workspace files live under the Claude OS workspace directory.` +
+      (core.vault && tools.some((t) => t.gate === 'files') ? core.vault.context() : '');
     const messages = [...history, { role: 'user', content: task }];
     const ctx = { ...core, signal, depth, source, onEvent, runAgent };
 

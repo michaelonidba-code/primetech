@@ -33,6 +33,7 @@ export class Threads {
     t.messages.push({ role: 'assistant', content: answer, meta, at: now() });
     if (t.messages.length > MAX_MESSAGES) t.messages.splice(0, t.messages.length - MAX_MESSAGES);
     this.touch(t);
+    this.core.vault?.exportThread(t); // the second brain keeps every conversation
   }
 
   /** Drop the trailing user message after a failed request, so the user can retry. */

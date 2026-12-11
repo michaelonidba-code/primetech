@@ -9,6 +9,11 @@ const DEFAULTS = {
   port: 7777,
   dataDir: './data',
   workspace: './workspace',
+  // The second brain: a Markdown folder (raw/, wiki/, outputs/, skills/). Point it at an Obsidian vault to share one.
+  vault: { path: './vault', saveConversations: true },
+  // "auto" model routing: saved skill output, then the small model, then the big one.
+  router: { small: 'anthropic:claude-haiku-5-5', big: 'anthropic:claude-opus-5-5', classify: true, cacheHours: 24 },
+  skills: { concurrency: 2, model: '' },
   defaultModel: 'anthropic:claude-opus-5-5',
   providers: {
     anthropic: { type: 'anthropic', apiKeyEnv: 'ANTHROPIC_API_KEY', effort: 'high',
@@ -22,12 +27,17 @@ const DEFAULTS = {
     mistral: { type: 'openai', baseUrl: 'https://api.mistral.ai/v1', apiKeyEnv: 'MISTRAL_API_KEY', models: [] },
     ollama: { type: 'ollama', baseUrl: 'http://127.0.0.1:11434', models: [] },
     lmstudio: { type: 'openai', baseUrl: 'http://127.0.0.1:1234/v1', local: true, models: [] },
+    // Coding agents on this computer, used as engines. They sign in with their own accounts (no API key here).
+    'claude-code': { type: 'cli', command: 'claude', args: ['-p'], modelFlag: '--model', modelAt: 1, models: ['default', 'opus', 'sonnet', 'haiku'] },
+    codex: { type: 'cli', command: 'codex', args: ['exec', '--skip-git-repo-check', '-'], modelFlag: '-m', modelAt: 1, models: ['default'] },
     simulator: { type: 'mock', models: ['claude-os-sim'] },
   },
   tools: {
     files: { enabled: true },
     http: { enabled: true },
     shell: { enabled: false, requireApproval: true, timeoutSec: 120 },
+    // The built-in terminal panel: runs commands you type, in the vault, from any signed-in device. Off by default.
+    terminal: { enabled: false, timeoutSec: 600 },
   },
   missions: { concurrency: 2, maxCycles: 20, maxStepsPerCycle: 12 },
   keepAwake: { onStart: false },
@@ -66,6 +76,9 @@ export function loadConfig(file = defaultConfigFile()) {
   if (cfg.defaultModel === 'simulator:nexus-sim') cfg.defaultModel = 'simulator:claude-os-sim'; // earlier name
   cfg.dataDir = path.resolve(ROOT, cfg.dataDir);
   cfg.workspace = path.resolve(ROOT, cfg.workspace);
+  if (typeof cfg.vault === 'string') cfg.vault = { ...DEFAULTS.vault, path: cfg.vault };
+  if (env('VAULT')) cfg.vault.path = env('VAULT');
+  cfg.vault.path = path.resolve(ROOT, cfg.vault.path);
   fs.mkdirSync(cfg.dataDir, { recursive: true });
   fs.mkdirSync(cfg.workspace, { recursive: true });
   return cfg;

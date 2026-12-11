@@ -116,6 +116,13 @@ function connectEvents() {
     if (t.id === S.threadId && !S.busy && t.count !== S.history.length) loadThread(t.id).then(renderHistory);
   });
   on('command', runCommand);
+  on('skills', ({ skills, runs }) => {
+    const before = new Map(S.state.skillRuns.map((r) => [r.id, r.status]));
+    S.state.skills = skills; S.state.skillRuns = runs;
+    renderSkills();
+    if (runs.some((r) => r.status === 'done' && before.get(r.id) && before.get(r.id) !== 'done')) refreshVault();
+  });
+  on('settings', (st) => { S.state.defaultModel = st.defaultModel; renderEngine(); renderSelects(); });
 }
 
 async function refresh() { S.state = await api('/api/state'); renderAll(); }
@@ -123,14 +130,14 @@ async function refresh() { S.state = await api('/api/state'); renderAll(); }
 // ================= rendering =================
 function renderAll() {
   renderPills(); renderProviders(); renderAgents(); renderSelects(); renderMissions(); renderDevices(); renderSystem();
-  renderMode(); renderHistory(); renderThreads();
+  renderMode(); renderHistory(); renderThreads(); renderSkills(); renderVault(); renderEngine(); renderTerminal();
   S.state.approvals.forEach((a) => handleApproval({ ...a, state: 'pending' }));
   $('#mem-count').textContent = S.state.memory;
 }
 
 function renderPills() {
   const st = S.state;
-  const live = st.providers.filter((p) => p.status !== 'no-key' && p.type !== 'mock').length;
+  const live = st.providers.filter((p) => !['no-key', 'not-installed'].includes(p.status) && p.type !== 'mock').length;
   const set = (id, text, cls) => { const el = $(id); el.textContent = text; el.className = 'pill ' + (cls || ''); };
   set('#pill-links', `LINKS ${live}/${st.providers.length - 1}`, live ? 'ok' : 'warn');
   const online = st.devices.filter((d) => d.online).length;
@@ -143,7 +150,8 @@ function renderPills() {
 function renderProviders() {
   $('#providers').innerHTML = S.state.providers.map((p) => {
     const models = S.models[p.id] || p.models;
-    const status = p.status === 'no-key' ? `needs ${p.keyEnv}` : `${models.length} model${models.length === 1 ? '' : 's'}`;
+    const status = p.status === 'no-key' ? `needs ${p.keyEnv}` : p.status === 'not-installed' ? `install the "${p.command}" command`
+      : `${models.length} model${models.length === 1 ? '' : 's'}`;
     return `<li class="item"><span class="dot ${p.status}"></span><div class="grow"><div class="t">${esc(p.id)}</div>
       <div class="s">${esc(p.type)} · ${esc(status)}</div></div><span class="badge">${esc(p.status)}</span></li>`;
   }).join('');
@@ -157,12 +165,13 @@ function allModels() {
   return out;
 }
 
-function modelOptions(selected, { blank } = {}) {
+function modelOptions(selected, { blank, auto } = {}) {
   const groups = {};
   for (const m of allModels()) (groups[m.provider] ||= []).push(m);
   let html = blank ? `<option value="">${esc(blank)}</option>` : '';
+  if (auto) html += `<option value="auto" ${selected === 'auto' ? 'selected' : ''}>auto · router picks</option>`;
   for (const [pid, ms] of Object.entries(groups)) {
-    const off = ms[0].status === 'no-key' ? ' (no key)' : '';
+    const off = ms[0].status === 'no-key' ? ' (no key)' : ms[0].status === 'not-installed' ? ' (not installed)' : '';
     html += `<optgroup label="${esc(pid + off)}">` + ms.map((m) =>
       `<option value="${esc(m.ref)}" ${m.ref === selected ? 'selected' : ''}>${esc(m.model)}</option>`).join('') + '</optgroup>';
   }
@@ -171,15 +180,15 @@ function modelOptions(selected, { blank } = {}) {
 
 function renderSelects() {
   const cur = localStorage.model || S.state.defaultModel;
-  $('#model-select').innerHTML = modelOptions(cur);
+  $('#model-select').innerHTML = modelOptions(cur, { auto: true });
   if (!$('#model-select').value) $('#model-select').value = allModels()[0]?.ref || '';
   const agentOpts = S.state.agents.map((a) => `<option value="${esc(a.id)}">${esc(a.icon)} ${esc(a.name)}</option>`).join('');
   $('#agent-select').innerHTML = agentOpts;
   $('#agent-select').value = localStorage.agent || 'nexus';
   $('#m-agent').innerHTML = agentOpts;
-  $('#m-model').innerHTML = modelOptions('', { blank: 'Agent default model' });
+  $('#m-model').innerHTML = modelOptions('', { blank: 'Agent default model', auto: true });
   $('#a-model').innerHTML = modelOptions('', { blank: `Default (${S.state.defaultModel})` });
-  $('#council-picker').innerHTML = allModels().filter((m) => m.status !== 'no-key').map((m) =>
+  $('#council-picker').innerHTML = allModels().filter((m) => !['no-key', 'not-installed'].includes(m.status)).map((m) =>
     `<button type="button" class="chip ${S.council.includes(m.ref) ? 'on' : ''}" data-ref="${esc(m.ref)}">${esc(m.ref)}</button>`).join('')
     || '<span class="dim small">Connect at least two models to convene a council.</span>';
 }
@@ -343,7 +352,7 @@ function renderHistory() {
   $('#log').innerHTML = '';
   if (!S.history.length) {
     const el = msgEl('assistant', 'CLAUDE OS');
-    $('.body', el).innerHTML = md('**Command center online.** Choose a mode:\n\n- **Direct**: talk to any connected model.\n- **Agent**: an agent uses tools (files, web, shell with your approval, other models, other agents) to get things done.\n- **Council**: several models answer at once and a fusion model merges the best answer.\n\nLong jobs go in **Missions**: they run in the background, survive restarts, and notify every device when done.');
+    $('.body', el).innerHTML = md('**Claude OS online.** Choose a mode:\n\n- **Direct**: talk to any connected model. Pick **auto** and the router answers from saved work, a fast model, or the most capable one.\n- **Agent**: an agent uses tools (files, your second brain, web, shell with your approval, other models, other agents) to get things done.\n- **Council**: several models answer at once and a fusion model merges the best answer.\n\n**Skills** run with one click or on a schedule, in the background. Every conversation and output is saved to your **second brain**, a Markdown vault you can open in Obsidian. Long jobs go in **Missions**.');
   }
   for (const m of S.history) {
     const el = msgEl(m.role, m.role === 'user' ? `You${m.from ? ' · ' + esc(m.from) : ''}` : esc(m.meta || 'CLAUDE OS'));
@@ -363,7 +372,7 @@ async function send(text) {
   S.history.push({ role: 'user', content: text, from: S.state.me.name });
   $('.body', msgEl('user', `You · ${esc(S.state.me.name)}`)).innerHTML = esc(text).replace(/\n/g, '<br>');
   const agent = $('#agent-select').value;
-  const meta = mode === 'agent' ? `${esc(agent)} · ${esc(model)}` : mode === 'council' ? `council · ${S.council.length} models → ${esc(model)}` : esc(model);
+  let meta = mode === 'agent' ? `${esc(agent)} · ${esc(model)}` : mode === 'council' ? `council · ${S.council.length} models → ${esc(model)}` : esc(model);
   const el = msgEl('assistant', meta);
   const body = $('.body', el), extra = $('.extra', el);
   body.classList.add('cursor');
@@ -395,6 +404,12 @@ async function send(text) {
         if (e.type === 'thread') { if (e.id !== S.threadId) { setThread(e.id); S.history = [{ role: 'user', content: text }]; } }
         else if (e.type === 'token') { answer += e.text; pulse(0.25); if (performance.now() - rendered > 60) paint(); }
         else if (e.type === 'step' && e.step > 1) { answer += '\n\n'; }
+        else if (e.type === 'route') {
+          const t = document.createElement('div'); t.className = 'trace route';
+          t.textContent = `↯ router: tier ${e.tier} → ${e.tier === 1 ? 'saved skill output, no model call' : e.model}${e.reason ? ` (${e.reason})` : ''}`;
+          extra.append(t);
+          setBusy(true, e.tier === 1 ? 'RECALLING' : e.tier === 2 ? 'FAST LANE' : 'DEEP THINK');
+        }
         else if (e.type === 'tool') {
           const t = document.createElement('div'); t.className = 'trace tool';
           t.textContent = `⚙ ${e.via ? e.via + ' → ' : ''}${e.tool} ${JSON.stringify(e.args)}`;
@@ -415,6 +430,7 @@ async function send(text) {
           setBusy(true, 'FUSING');
         } else if (e.type === 'done') {
           answer = e.answer || answer;
+          if (e.meta) meta = esc(e.meta);
           $('.meta', el).innerHTML = `${meta} · ${(e.ms / 1000).toFixed(1)}s${e.steps ? ` · ${e.steps} step${e.steps > 1 ? 's' : ''}` : ''}`;
         } else if (e.type === 'error') throw new Error(e.error);
       }
@@ -546,6 +562,239 @@ $('#devices').onclick = async (e) => {
   }
   if (rev && confirm('Revoke this device? It will need to pair again.')) { await api(`/api/devices/${rev.dataset.revoke}`, { method: 'DELETE' }); }
 };
+
+// ================= skills: one-click, scheduled, background =================
+const ago = (t) => { const m = (Date.now() - t) / 60000; return m < 1 ? 'now' : m < 60 ? `${Math.round(m)}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+function renderSkills() {
+  const runs = S.state.skillRuns || [];
+  const busy = new Set(runs.filter((r) => ['queued', 'running'].includes(r.status)).map((r) => r.skill));
+  $('#skills').innerHTML = (S.state.skills || []).map((s) => `<div class="skill ${busy.has(s.id) ? 'running' : ''}" role="button" tabindex="0" data-skill="${esc(s.id)}" title="${esc(s.description)}">
+      <span class="n">${esc(s.name)}</span><span class="d">${esc(s.description)}</span>
+      <span class="f">${s.schedule ? `<span class="sch">⏰ ${esc(s.schedule)}</span>` : ''}${s.input ? '<span>✎ input</span>' : ''}
+        ${!busy.has(s.id) && s.lastRun ? `<span>${s.lastRun.status === 'done' ? '✓' : s.lastRun.status === 'failed' ? '⚠' : '·'} ${ago(s.lastRun.at)}</span>` : ''}</span>
+      <button class="icon-btn edit" data-edit-skill="${esc(s.id)}" title="Edit, schedule or delete">⋯</button></div>`).join('')
+    || '<p class="dim small">No skills yet. Click ✨ From my day to create some.</p>';
+  $('#skill-runs').innerHTML = runs.slice(0, 8).map((r) => `<li class="item click run-item" data-run="${esc(r.id)}">
+      <div class="grow"><div class="t">${esc(r.name)}${r.trigger === 'schedule' ? ' ⏰' : ''}</div>
+      <div class="s">${esc(r.status === 'failed' ? r.error : r.preview || r.input || '')}</div></div>
+      <span class="dim small">${ago(r.finishedAt || r.startedAt)}</span><span class="badge status-${r.status}">${r.status}</span></li>`).join('')
+    || '<li class="dim small">Runs appear here. Every output is also saved in your second brain.</li>';
+}
+async function startSkill(s, input = '') {
+  try {
+    await api(`/api/skills/${s.id}/run`, { method: 'POST', body: { input } });
+    toast(`${s.name} started`, 'Runs in the background. You will be notified when it is ready.');
+    navigator.vibrate?.(30);
+  } catch (err) { toast(s.name, err.message); }
+}
+$('#skills').onclick = (e) => {
+  const ed = e.target.closest('[data-edit-skill]');
+  if (ed) return openSkill(ed.dataset.editSkill);
+  const b = e.target.closest('[data-skill]');
+  if (!b) return;
+  const s = S.state.skills.find((x) => x.id === b.dataset.skill);
+  if (b.classList.contains('running')) {
+    const r = S.state.skillRuns.find((x) => x.skill === s.id && ['queued', 'running'].includes(x.status));
+    if (r && confirm(`${s.name} is running. Stop it?`)) api(`/api/skill-runs/${r.id}/cancel`, { method: 'POST' }).catch((err) => toast(s.name, err.message));
+    return;
+  }
+  if (!s.input) return startSkill(s);
+  $('#run-title').textContent = s.name; $('#run-desc').textContent = s.description;
+  $('#run-input').placeholder = s.input; $('#run-input').value = '';
+  $('#run-dialog').dataset.skill = s.id;
+  $('#run-dialog').showModal(); $('#run-input').focus();
+};
+$('#skills').onkeydown = (e) => { if (e.key === 'Enter' && e.target.dataset.skill) e.target.click(); };
+$('#run-form').onsubmit = (e) => {
+  if (e.submitter?.value !== 'run') return;
+  const s = S.state.skills.find((x) => x.id === $('#run-dialog').dataset.skill);
+  if (s) startSkill(s, $('#run-input').value.trim());
+};
+let editingSkill = null;
+async function openSkill(id) {
+  editingSkill = id ? await api(`/api/skills/${id}`).catch((err) => { toast('Skill', err.message); return undefined; }) : null;
+  if (editingSkill === undefined) return;
+  const s = editingSkill || {};
+  $('#sk-title').textContent = id ? 'Edit skill' : 'New skill';
+  $('#sk-name').value = s.name || ''; $('#sk-desc').value = s.description || ''; $('#sk-body').value = s.body || '';
+  $('#sk-time').value = s.schedule || ''; $('#sk-inputlabel').value = s.input || '';
+  $('#sk-file').textContent = id ? `Saved in your vault as skills/${id}/SKILL.md. You can also edit it there (Obsidian, Claude Code).` : 'Saved in your vault under skills/.';
+  $('#sk-delete').classList.toggle('hidden', !id);
+  $('#skill-dialog').showModal();
+}
+$('#new-skill').onclick = () => openSkill(null);
+$('#skill-form').onsubmit = async (e) => {
+  if (e.submitter?.value !== 'save') return;
+  e.preventDefault();
+  try {
+    await api('/api/skills', { method: 'POST', body: { id: editingSkill?.id, name: $('#sk-name').value, description: $('#sk-desc').value,
+      body: $('#sk-body').value, schedule: $('#sk-time').value, input: $('#sk-inputlabel').value } });
+    $('#skill-dialog').close();
+    toast('Skill saved', $('#sk-time').value ? `Runs every day at ${$('#sk-time').value}.` : 'Click it to run.');
+  } catch (err) { toast('Skill', err.message); }
+};
+$('#sk-delete').onclick = async () => {
+  if (!editingSkill || !confirm(`Delete the skill "${editingSkill.name}"? Its past outputs stay in the vault.`)) return;
+  try { await api(`/api/skills/${editingSkill.id}`, { method: 'DELETE' }); $('#skill-dialog').close(); } catch (err) { toast('Skill', err.message); }
+};
+$('#skill-runs').onclick = async (e) => {
+  const li = e.target.closest('[data-run]');
+  if (!li) return;
+  const r = await api(`/api/skill-runs/${li.dataset.run}`).catch((err) => toast('Run', err.message));
+  if (!r) return;
+  if (['queued', 'running'].includes(r.status)) return toast(r.name, 'Still running. You will be notified when it is ready.');
+  showView(r.name, `${r.status} · ${new Date(r.finishedAt).toLocaleString()}${r.file ? ` · vault/${r.file}` : ''}${r.input ? ` · input: ${r.input}` : ''}`,
+    r.status === 'done' ? r.output : `⚠ ${r.error}`, r.file);
+};
+
+// "Turn my day into skills"
+$('#forge-btn').onclick = () => { $('#forge-model').innerHTML = modelOptions(S.state.defaultModel, { auto: true }); $('#forge-dialog').showModal(); };
+$('#forge-form').onsubmit = async (e) => {
+  if (e.submitter?.value !== 'go') return;
+  e.preventDefault();
+  const go = $('#forge-go'); go.disabled = true; go.textContent = 'Creating…';
+  try {
+    const { created } = await api('/api/skills/generate', { method: 'POST', body: { text: $('#forge-text').value, model: $('#forge-model').value } });
+    $('#forge-dialog').close(); $('#forge-text').value = '';
+    toast(`${created.length} new skill${created.length === 1 ? '' : 's'}`, created.map((s) => s.name).join(', '));
+  } catch (err) { toast('Skills', err.message); } finally { go.disabled = false; go.textContent = 'Create skills'; }
+};
+$('#forge-mic').onclick = () => {
+  if (!SR) return toast('Voice', 'Speech recognition is not available in this browser.');
+  const r = new SR(); r.lang = navigator.language || 'en-US'; r.continuous = true; r.interimResults = false;
+  const box = $('#forge-text'), btn = $('#forge-mic');
+  if (btn.classList.contains('live')) { btn._rec?.stop(); return; }
+  btn.classList.add('live'); btn._rec = r;
+  r.onresult = (e) => { const t = e.results[e.results.length - 1][0].transcript; box.value = (box.value ? box.value.trimEnd() + ' ' : '') + t.trim(); };
+  r.onend = () => btn.classList.remove('live');
+  r.onerror = (e) => toast('Voice', e.error);
+  r.start();
+};
+
+// ================= second brain (vault) =================
+function renderVault() {
+  const v = S.state.vault;
+  if (!v) return;
+  $('#vault-stats').innerHTML = [['conversations', v.conversations], ['wiki pages', v.wiki], ['outputs', v.outputs]]
+    .map(([l, n]) => `<div><b>${n}</b><span>${l}</span></div>`).join('');
+  $('#vault-path').innerHTML = `Vault folder: <code>${esc(v.path)}</code>. Open it in Obsidian to browse and edit; agents read and write it as <code>vault/</code>.`;
+  if (!$('#vault-q').value) showVaultList(v.recent.map((f) => ({ path: f.path, lines: [ago(f.mtime)] })), 'Newest outputs will appear here.');
+}
+function showVaultList(items, empty) {
+  $('#vault-list').innerHTML = items.length ? items.map((h) => `<li class="item click" data-vfile="${esc(h.path)}"><div class="grow">
+    <div class="t">${esc(h.path.split('/').pop().replace(/\.md$/, ''))}</div><div class="s">${esc(h.path.split('/').slice(0, -1).join('/'))} · ${esc((h.lines || []).join(' … '))}</div></div></li>`).join('')
+    : `<li class="dim small">${esc(empty)}</li>`;
+}
+async function refreshVault() { try { S.state.vault = await api('/api/vault'); renderVault(); } catch { /* offline */ } }
+$('#vault-refresh').onclick = () => { $('#vault-q').value = ''; refreshVault(); };
+$('#vault-search').onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $('#vault-q').value.trim();
+  if (!q) return refreshVault();
+  try { showVaultList(await api(`/api/vault/search?q=${encodeURIComponent(q)}`), 'Nothing in the vault matches.'); } catch (err) { toast('Vault', err.message); }
+};
+$('#vault-list').onclick = async (e) => {
+  const li = e.target.closest('[data-vfile]');
+  if (!li) return;
+  try {
+    const f = await api(`/api/vault/file?path=${encodeURIComponent(li.dataset.vfile)}`);
+    showView(f.path.split('/').pop().replace(/\.md$/, ''), `vault/${f.path}`, f.content.replace(/^---[\s\S]*?---\n/, ''), f.path);
+  } catch (err) { toast('Vault', err.message); }
+};
+let viewing = null;
+function showView(title, sub, content, file) {
+  viewing = { title, content, file };
+  $('#view-title').textContent = title; $('#view-sub').textContent = sub;
+  $('#view-body').innerHTML = md(content || '');
+  $('#view-dialog').showModal();
+}
+$('#view-copy').onclick = async () => { try { await navigator.clipboard.writeText(viewing.content); toast('Copied'); } catch { toast('Copy', 'The browser blocked the clipboard.'); } };
+$('#view-discuss').onclick = () => {
+  $('#view-dialog').close();
+  goView('console');
+  if (!S.busy) { setThread(''); renderHistory(); renderThreads(); }
+  if (S.mode === 'council') { S.mode = localStorage.mode = 'agent'; renderMode(); }
+  const p = $('#prompt');
+  p.value = `About "${viewing.title}"${viewing.file ? ` (vault/${viewing.file})` : ''}:\n\n`;
+  autosize(); p.focus();
+  if (S.mode === 'direct' && viewing.content) p.value = `Here is "${viewing.title}":\n\n${viewing.content.slice(0, 6000)}\n\n---\n`;
+};
+
+// ================= engine: one-click switch =================
+const ENGINES = [['auto', 'Auto'], ['claude-code:default', 'Claude Code'], ['codex:default', 'Codex'], ['anthropic:claude-opus-5-5', 'Claude API']];
+const shortRef = (r) => r === 'auto' ? 'AUTO' : (ENGINES.find(([ref]) => ref === r)?.[1] || r.split(':').pop()).toUpperCase();
+function renderEngine() {
+  const cur = S.state.defaultModel;
+  const pill = $('#pill-engine');
+  pill.textContent = `ENGINE ${shortRef(cur)}`;
+  $('#engine-select').innerHTML = modelOptions(cur, { auto: true });
+  $('#engine-select').value = cur;
+  const prov = Object.fromEntries(S.state.providers.map((p) => [p.id, p]));
+  $('#engine-quick').innerHTML = ENGINES.filter(([ref]) => ref === 'auto' || prov[ref.split(':')[0]]).map(([ref, label]) => {
+    const p = prov[ref.split(':')[0]];
+    const off = p && ['no-key', 'not-installed'].includes(p.status);
+    return `<button type="button" class="chip ${cur === ref ? 'on' : ''}" data-engine="${esc(ref)}" ${off ? `title="${esc(p.status === 'no-key' ? `Needs ${p.keyEnv}` : `Install the ${p.command} command on the Claude OS computer`)}"` : ''}>${esc(label)}${off ? ' ·' : ''}</button>`;
+  }).join('');
+  const r = S.state.router;
+  $('#router-line').textContent = r ? `Auto: saved skill outputs first, then ${r.smallNow} for quick asks, ${r.bigNow} for deep work.` : '';
+}
+async function setEngine(ref) {
+  try { await api('/api/settings', { method: 'POST', body: { defaultModel: ref } }); toast('Engine', `Default model is now ${ref}.`); localStorage.model = ref; }
+  catch (err) { toast('Engine', err.message); }
+}
+$('#engine-select').onchange = (e) => setEngine(e.target.value);
+$('#engine-quick').onclick = (e) => { const b = e.target.closest('[data-engine]'); if (b) setEngine(b.dataset.engine); };
+$('#pill-engine').onclick = () => { goView('ops'); $('#engine-panel').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+
+// ================= terminal =================
+let termAc = null;
+function renderTerminal() {
+  const on = !!S.state.terminal;
+  $('#term-form').classList.toggle('hidden', !on);
+  $('#term-out').classList.toggle('hidden', !on);
+  $('#term-off').classList.toggle('hidden', on);
+}
+function termWrite(text, cls = '') {
+  const out = $('#term-out');
+  const span = document.createElement('span'); if (cls) span.className = cls; span.textContent = text;
+  out.append(span); out.scrollTop = out.scrollHeight;
+}
+const termHist = JSON.parse(localStorage.termHist || '[]'); let termPos = termHist.length;
+$('#term-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const cmd = $('#term-cmd').value.trim();
+  if (!cmd || termAc) return;
+  termHist.push(cmd); localStorage.termHist = JSON.stringify(termHist.slice(-50)); termPos = termHist.length;
+  $('#term-cmd').value = '';
+  termWrite(`❯ ${cmd}\n`, 'cmd');
+  termAc = new AbortController(); $('#term-stop').classList.remove('hidden');
+  try {
+    const r = await fetch('/api/terminal', { method: 'POST', signal: termAc.signal, credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'x-nexus': '1' }, body: JSON.stringify({ command: cmd }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        if (!line) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === 'out') termWrite(ev.text, ev.stream === 'stderr' ? 'err' : '');
+        else if (ev.type === 'exit' && ev.code) termWrite(`[exit ${ev.code}]\n`, 'err');
+      }
+    }
+  } catch (err) { termWrite(err.name === 'AbortError' ? '[stopped]\n' : `${err.message}\n`, 'err'); }
+  finally { termAc = null; $('#term-stop').classList.add('hidden'); }
+};
+$('#term-cmd').onkeydown = (e) => {
+  if (e.key === 'ArrowUp' && termPos > 0) { e.preventDefault(); $('#term-cmd').value = termHist[--termPos]; }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); termPos = Math.min(termHist.length, termPos + 1); $('#term-cmd').value = termHist[termPos] || ''; }
+};
+$('#term-stop').onclick = () => termAc?.abort();
+$('#term-clear').onclick = () => { $('#term-out').textContent = ''; };
 
 async function runCommand(c) {
   if (c.type === 'speak') return speak(c.body);
@@ -702,7 +951,8 @@ function goView(view, push = true) {
 }
 $$('.mobile-nav button').forEach((b) => b.onclick = () => goView(b.dataset.go));
 window.addEventListener('popstate', (e) => {
-  if ($('#agent-dialog').open) { $('#agent-dialog').close(); return; }
+  const open = $('dialog[open]');
+  if (open) { open.close(); return; }
   goView(e.state?.view || 'console', false);
 });
 $('.col-center').classList.add('show');
@@ -738,6 +988,8 @@ function runLaunchAction() {
     $('#m-goal').focus();
   } else if (l.view === 'ops') {
     goView('ops');
+  } else if (l.view === 'skills') {
+    goView('links');
   }
 }
 

@@ -3,3 +3,4 @@ data/
 workspace/
 config/claude-os.json
 config/nexus.json
+vault/

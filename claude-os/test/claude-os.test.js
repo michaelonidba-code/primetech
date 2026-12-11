@@ -14,7 +14,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-os-test-'));
 before(async () => {
   const cfgFile = path.join(tmp, 'claude-os.json');
   fs.writeFileSync(cfgFile, JSON.stringify({
-    dataDir: path.join(tmp, 'data'), workspace: path.join(tmp, 'ws'), defaultModel: 'simulator:claude-os-sim',
+    dataDir: path.join(tmp, 'data'), workspace: path.join(tmp, 'ws'), vault: path.join(tmp, 'vault'), defaultModel: 'simulator:claude-os-sim',
     missions: { concurrency: 2, maxCycles: 3, maxStepsPerCycle: 4 },
   }));
   core = createClaudeOS(loadConfig(cfgFile));

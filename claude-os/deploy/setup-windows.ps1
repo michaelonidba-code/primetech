@@ -119,6 +119,31 @@ if (-not (Test-Path $cfgFile)) {
   Write-Host "Wrote $cfgFile"
 }
 
+# 4b. Second brain, terminal and coding-agent engines (asked once, also on earlier installs)
+$cfg = Get-Content $cfgFile -Raw | ConvertFrom-Json
+$changed = $false
+if (-not $cfg.PSObject.Properties['vault']) {
+  Write-Host ""
+  Write-Host "Claude OS keeps a second brain: a folder of Markdown notes (conversations, wiki, skill outputs)."
+  $v = Read-Host "Use an existing Obsidian vault for it? Paste its folder, or press Enter for the built-in one"
+  $v = $v.Trim('"', ' ')
+  if ($v -and -not (Test-Path $v)) { Write-Host "  $v does not exist; using the built-in vault." -ForegroundColor Yellow; $v = '' }
+  if (-not $v) { $v = './vault' }
+  $cfg | Add-Member -NotePropertyName vault -NotePropertyValue ([ordered]@{ path = $v; saveConversations = $true })
+  $changed = $true
+}
+if (-not $cfg.PSObject.Properties['tools']) { $cfg | Add-Member -NotePropertyName tools -NotePropertyValue ([pscustomobject]@{}); }
+if (-not $cfg.tools.PSObject.Properties['terminal']) {
+  $t = Ask "Turn on the built-in terminal panel? Anyone signed in to Claude OS could run commands on this PC (y/N)" 'N'
+  $cfg.tools | Add-Member -NotePropertyName terminal -NotePropertyValue ([ordered]@{ enabled = $t })
+  $changed = $true
+}
+if ($changed) { $cfg | ConvertTo-Json -Depth 8 | Set-Content -Path $cfgFile -Encoding UTF8; Write-Host "Updated $cfgFile" }
+foreach ($e in @(@('claude', 'Claude Code'), @('codex', 'Codex'))) {
+  if (Get-Command $e[0] -ErrorAction SilentlyContinue) { Write-Host "  $($e[1]) found: it can be your engine (Ops > Engine in the app)." -ForegroundColor Green }
+  else { Write-Host "  $($e[1]) not installed; optional. Install it to use it as an engine." -ForegroundColor DarkGray }
+}
+
 # 5. Let your phone reach Claude OS on your home network (private networks only)
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $rule = "New-NetFirewallRule -DisplayName 'Claude OS' -Direction Inbound -Protocol TCP -LocalPort $port -Profile Private -Action Allow"

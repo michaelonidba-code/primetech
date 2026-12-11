@@ -6,10 +6,16 @@ import path from 'node:path';
 import { exec } from 'node:child_process';
 import { truncate } from './util.js';
 
-function inWorkspace(ws, p = '.') {
-  const full = path.resolve(ws, p);
-  if (full !== ws && !full.startsWith(ws + path.sep)) throw new Error('Path is outside the workspace');
+// Paths are relative to the workspace; paths that start with "vault/" are relative to the vault (second brain).
+function inRoot(root, p, label) {
+  const full = path.resolve(root, p);
+  if (full !== root && !full.startsWith(root + path.sep)) throw new Error(`Path is outside the ${label}`);
   return full;
+}
+function resolvePath(cfg, p = '.') {
+  const m = String(p).replace(/\\/g, '/').match(/^\.?\/?vault(?:\/(.*))?$/);
+  if (m && cfg.vault?.path) return inRoot(cfg.vault.path, m[1] || '.', 'vault');
+  return inRoot(cfg.workspace, p, 'workspace');
 }
 
 export const TOOLS = {
@@ -27,24 +33,33 @@ export const TOOLS = {
     },
   },
   list_files: {
-    desc: 'List files in a workspace directory.', args: '{"path": "."}', gate: 'files',
+    desc: 'List files in a workspace directory (prefix vault/ for the vault).', args: '{"path": "."}', gate: 'files',
     run: async ({ path: p = '.' }, ctx) => {
-      const dir = inWorkspace(ctx.cfg.workspace, p);
+      const dir = resolvePath(ctx.cfg, p);
       const items = await fs.readdir(dir, { withFileTypes: true });
       return items.map((d) => (d.isDirectory() ? d.name + '/' : d.name)).join('\n') || '(empty)';
     },
   },
   read_file: {
-    desc: 'Read a text file from the workspace.', args: '{"path": "notes.md"}', gate: 'files',
-    run: async ({ path: p }, ctx) => truncate(await fs.readFile(inWorkspace(ctx.cfg.workspace, p), 'utf8'), 40000),
+    desc: 'Read a text file from the workspace or vault/.', args: '{"path": "notes.md"}', gate: 'files',
+    run: async ({ path: p }, ctx) => truncate(await fs.readFile(resolvePath(ctx.cfg, p), 'utf8'), 40000),
   },
   write_file: {
-    desc: 'Create or overwrite a text file in the workspace.', args: '{"path": "report.md", "content": "..."}', gate: 'files',
+    desc: 'Create or overwrite a text file in the workspace or vault/.', args: '{"path": "report.md", "content": "..."}', gate: 'files',
     run: async ({ path: p, content = '' }, ctx) => {
-      const full = inWorkspace(ctx.cfg.workspace, p);
+      const full = resolvePath(ctx.cfg, p);
       await fs.mkdir(path.dirname(full), { recursive: true });
       await fs.writeFile(full, String(content));
       return `Wrote ${Buffer.byteLength(String(content))} bytes to ${p}`;
+    },
+  },
+  vault_search: {
+    desc: 'Search the vault (second brain: past conversations, wiki, skill outputs) for words; returns matching files and lines.',
+    args: '{"query": "pricing plan"}', gate: 'files',
+    run: async ({ query }, ctx) => {
+      if (!ctx.vault) return 'The vault is turned off.';
+      const hits = ctx.vault.search(String(query || ''));
+      return hits.length ? hits.map((h) => `vault/${h.path}\n${h.lines.map((l) => '  ' + l).join('\n')}`).join('\n') : 'No matches in the vault.';
     },
   },
   http_get: {

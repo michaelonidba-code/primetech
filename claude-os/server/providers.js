@@ -1,7 +1,27 @@
 // Model providers: one streaming interface over Anthropic, OpenAI-compatible APIs
 // (OpenAI, OpenRouter, Groq, LM Studio, vLLM...), Google Gemini, Ollama and a local simulator.
 import Anthropic from '@anthropic-ai/sdk';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { lines, sseData } from './util.js';
+
+// Is a command on PATH? (Windows also tries PATHEXT, since npm installs `claude.cmd`.) Cached briefly.
+const pathCache = new Map();
+export function onPath(cmd) {
+  const hit = pathCache.get(cmd);
+  if (hit && Date.now() - hit.t < 30000) return hit.ok;
+  const exts = process.platform === 'win32' ? ['', ...(process.env.PATHEXT || '.EXE;.CMD;.BAT').split(';')] : [''];
+  let ok = false;
+  if (path.isAbsolute(cmd)) ok = fs.existsSync(cmd);
+  else {
+    for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+      if (dir && exts.some((e) => { try { return fs.statSync(path.join(dir, cmd + e)).isFile(); } catch { return false; } })) { ok = true; break; }
+    }
+  }
+  pathCache.set(cmd, { ok, t: Date.now() });
+  return ok;
+}
 
 // Claude models that accept server-side refusal fallbacks.
 const FALLBACK_MODELS = /^claude-(fable-5|mythos-5|opus-5|sonnet-5-5)/;
@@ -23,7 +43,8 @@ export class Providers {
 
   /** "provider:model" -> { providerId, model } */
   parse(ref) {
-    const ref2 = ref || this.cfg.defaultModel;
+    let ref2 = ref || this.cfg.defaultModel;
+    if (ref2 === 'auto') ref2 = this.resolveAuto ? this.resolveAuto() : 'simulator:claude-os-sim'; // the router's big model
     const i = ref2.indexOf(':');
     if (i < 0) throw new Error(`Model reference must be "provider:model", got "${ref2}"`);
     return { providerId: ref2.slice(0, i), model: ref2.slice(i + 1) };
@@ -36,7 +57,9 @@ export class Providers {
       const hasKey = !!this.key(p);
       return {
         id, type: p.type, baseUrl: p.baseUrl,
-        status: p.type === 'mock' ? 'ready' : needsKey && !hasKey ? 'no-key' : p.type === 'ollama' || p.local ? 'local' : 'ready',
+        status: p.type === 'mock' ? 'ready' : p.type === 'cli' ? (onPath(p.command) ? 'ready' : 'not-installed')
+          : needsKey && !hasKey ? 'no-key' : p.type === 'ollama' || p.local ? 'local' : 'ready',
+        ...(p.type === 'cli' ? { command: p.command } : {}),
         keyEnv: p.apiKeyEnv, models: this.modelCache.get(id) || p.models || [],
       };
     });
@@ -174,6 +197,38 @@ export class Providers {
         }
         return;
       }
+      case 'cli': {
+        // A coding agent's command line (Claude Code, Codex) used as a model: the prompt goes in on stdin,
+        // the answer comes back on stdout. It runs in the vault, so it can read your second brain itself.
+        if (!onPath(p.command)) throw new Error(`"${p.command}" is not installed or not on PATH`);
+        const args = [...(p.args || [])];
+        if (model && model !== 'default' && p.modelFlag) args.splice(p.modelAt ?? args.length, 0, p.modelFlag, model);
+        const prompt = (system ? `${system}\n\n` : '') + (messages.length === 1 ? messages[0].content
+          : 'Conversation so far:\n\n' + messages.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`).join('\n\n') +
+            '\n\nReply to the last user message.');
+        const child = spawn(p.command, args, {
+          cwd: this.cfg.vault?.path || this.cfg.workspace, windowsHide: true,
+          shell: process.platform === 'win32', // .cmd shims need a shell on Windows
+          env: process.env,
+        });
+        const onAbort = () => child.kill();
+        signal?.addEventListener('abort', onAbort, { once: true });
+        let err = '';
+        child.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
+        const exited = new Promise((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
+        child.stdin.on('error', () => {});
+        child.stdin.end(prompt);
+        try {
+          for await (const chunk of child.stdout) yield chunk.toString();
+          const code = await exited;
+          if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+          if (code !== 0) throw new Error(`${p.command} exited with code ${code}: ${err.trim().split('\n').slice(-4).join(' ').slice(0, 400)}`);
+        } finally {
+          signal?.removeEventListener('abort', onAbort);
+          if (child.exitCode === null) child.kill();
+        }
+        return;
+      }
       case 'mock':
         yield* simulate(system, messages, signal);
         return;
@@ -197,7 +252,18 @@ export class Providers {
 async function* simulate(system, messages, signal) {
   const last = messages[messages.length - 1]?.content || '';
   let text;
-  if (system.includes('MISSION REVIEW')) {
+  if (system.includes('ROUTER')) {
+    const skill = [...system.matchAll(/^- ([\w-]+): "([^"]+)"/gm)].find((m) => last.toLowerCase().includes(m[2].toLowerCase()))?.[1];
+    const tier = skill ? 1 : last.length > 120 || /code|plan|write|research|build/i.test(last) ? 3 : 2;
+    text = JSON.stringify({ tier, skill: tier === 1 ? skill : null, reason: 'simulator routing' });
+  } else if (system.includes('SKILL FORGE')) {
+    text = JSON.stringify([
+      { id: 'inbox-triage', name: 'Inbox triage', description: 'Sort today\'s notes into actions, waiting and reference.', schedule: '',
+        input: 'Paste your notes', instructions: '1. Read the input.\n2. Sort each line into Actions, Waiting or Reference.\n3. Reply with the three lists.' },
+      { id: 'daily-plan', name: 'Daily plan', description: 'Plan the day from open missions and recent notes.', schedule: '07:30',
+        input: '', instructions: '1. Search the vault for recent work.\n2. Write a plan with the three most important tasks.' },
+    ]);
+  } else if (system.includes('MISSION REVIEW')) {
     text = JSON.stringify({ done: true, progress: 100, summary: 'Simulator review: the cycle produced an answer, mission marked complete.', next: '' });
   } else if (system.includes('TOOLS:') && !last.startsWith('OBSERVATION')) {
     text = 'Checking the host system first.\n```action\n{"tool": "system_info", "args": {}}\n```';

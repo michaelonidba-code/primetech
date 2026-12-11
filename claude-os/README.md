@@ -8,6 +8,34 @@ a live terminal. It keeps working on long jobs in the background, even while you
 
 ![Desktop](docs/desktop.png)
 
+## The three layers
+
+Claude OS follows the "AI operating system" design: a **skill backbone**, a **second brain**, and an **interface** on top.
+
+1. **Skills: one click, or on a schedule.** A skill is a repeatable task written as instructions in a `SKILL.md` file
+   (the same format Claude Code uses). Click it and it runs in the background; you get a notification when the output is ready.
+   Give it a time and it runs every day, so your morning brief is already waiting when you wake up.
+   Not sure which skills you need? Click **✨ From my day**, describe (or dictate) a normal day, and Claude OS writes the skills for you.
+   Four starters come installed: **Morning brief**, **Compile wiki**, **Research digest** and **Weekly review**.
+2. **Second brain: a Markdown vault.** Every conversation is saved to `vault/raw/conversations/`, every skill output to
+   `vault/outputs/skills/`, and the **Compile wiki** skill distils them into linked pages in `vault/wiki/`
+   (Karpathy's raw → wiki layout, with an `index.md` in each folder and `AGENTS.md` at the root to tell every agent how the vault works).
+   Agents read and write it as `vault/…` and can search it. It is a plain folder: open it in **Obsidian**, or point Claude OS at the Obsidian vault you already have.
+3. **Interface: one dashboard on every device.** Skill buttons and recent runs, the vault with search, the chat console,
+   missions, devices, a built-in **terminal**, and a one-click **engine switch**.
+
+**Engines and the router.** The engine is the default model behind chat, agents, missions and skills. Switch it with one click:
+**Auto**, **Claude Code**, **Codex** or the **Claude API** (or any model you have connected). Claude Code and Codex run as
+command-line engines on your computer, inside the vault, using their own sign-in. **Auto** is a three-tier router:
+
+| Tier | When | Cost |
+|---|---|---|
+| 1. Saved work | The question is answered by a skill output from the last 24 hours ("what's in my morning brief?") | no model call |
+| 2. Small model | Quick facts, short rewrites, simple questions | `router.small` (Claude Haiku by default) |
+| 3. Big model | Reasoning, planning, code, research, long writing | `router.big` (Claude Opus by default) |
+
+A small model makes the call; the console shows which tier answered and why.
+
 ## What it does
 
 | Capability | How |
@@ -155,18 +183,44 @@ Restart Claude OS after adding a key. Connected providers show **ready** in the 
 
 Copy `config/claude-os.example.json` to `config/claude-os.json` and edit it. You can:
 
+* use your Obsidian vault as the second brain: `"vault": { "path": "C:/Users/you/Documents/MyVault" }`. Claude OS adds its folders and never overwrites your files;
+* set the router's models: `"router": { "small": "anthropic:claude-haiku-5-5", "big": "anthropic:claude-opus-5-5" }`;
+* turn on the terminal panel: `"tools": { "terminal": { "enabled": true } }`. It runs what you type, in the vault folder, from any signed-in device;
+* set the default engine (`defaultModel`): `auto`, `claude-code:default`, `codex:default`, or any `provider:model`. The engine switch in the app does the same and remembers it;
 * add any OpenAI-compatible endpoint as a provider (`"type": "openai"`, `baseUrl`, `apiKeyEnv`);
 * set `defaultModel` (format `provider:model`, e.g. `ollama:llama3.2`);
 * enable the shell tool (`tools.shell.enabled`). Each command still needs your approval unless you set `requireApproval: false`, which is not recommended;
 * tune mission concurrency, cycles and steps.
 
-Data lives in `data/` (agents, missions, devices, memory, access key). Agent file output goes to `workspace/`.
+Data lives in `data/` (agents, missions, devices, memory, skill runs, access key). Agent file output goes to `workspace/`;
+notes, conversations, skills and their outputs go to `vault/`.
+
+### Skills by hand
+
+A skill is a folder in `vault/skills/` with a `SKILL.md`:
+
+```markdown
+---
+name: Sponsor replies
+description: Draft replies to new sponsorship emails I paste in.
+input: Paste the emails
+schedule: ""
+---
+
+1. For each email, decide: interested, not a fit, or needs more info.
+2. Draft a short reply in my voice (see "About me" in vault/AGENTS.md).
+3. Return the drafts as a list, one per email.
+```
+
+Edit skills in the app (the ⋯ button on a skill), in Obsidian, or with Claude Code. Changes show up at once.
+To use a skill you wrote for Claude Code, copy its folder into `vault/skills/`.
 
 ## Security model
 
 * Every device has its own token, stored only as a hash, and can be revoked from the Devices panel. Pairing codes work once and expire after 10 minutes.
 * Cookies are `HttpOnly` and `SameSite=Strict`. Writes also need a custom header, so other websites cannot send commands to Claude OS. Login is rate-limited.
-* File tools cannot leave the workspace. The shell tool is off by default, and when on it asks for approval on your devices before every command.
+* File tools cannot leave the workspace and the vault. The shell tool is off by default, and when on it asks for approval on your devices before every command.
+* The terminal panel is off by default. When on, it runs commands without asking, for anyone signed in, so pair only your own devices.
 * API keys stay on the server. Browsers never see them.
 
 ## Honest limits
@@ -174,7 +228,10 @@ Data lives in `data/` (agents, missions, devices, memory, access key). Agent fil
 * Claude OS is only as capable as the models you connect. It orchestrates them; it does not make any single model smarter.
 * It controls the computer it runs on, through the tools above. On a phone it can notify, ping and take commands. It cannot control other apps on the phone; iOS and Android do not allow that for web apps. There is no Play Store APK: on Android, Chrome's install builds the app for you.
 * Push notifications need HTTPS (see above). On iPhone and iPad they work only after Claude OS is added to the home screen (iOS 16.4 or later), and iOS shows no Approve/Deny buttons: tapping opens the app.
-* Missions spend API credits on every cycle. Set `maxCycles` with your budget in mind.
+* Missions spend API credits on every cycle. Set `maxCycles` with your budget in mind. Scheduled skills spend credits every day they run.
+* Voice uses the browser's speech engine. There is no realtime voice model (such as OpenAI Realtime) or local Whisper/Kokoro yet.
+* There is no Obsidian plugin; Claude OS and Obsidian share the vault folder instead.
+* Claude Code and Codex engines answer as a whole, not token by token, and need their command (`claude`, `codex`) installed and signed in on the Claude OS computer.
 
 ## Develop
 
@@ -185,13 +242,16 @@ npm test     # end-to-end tests against a live server, using the simulator (no k
 ```
 server/
   index.js      HTTP server, auth, routes, live event stream
-  providers.js  streaming adapters: Anthropic SDK, OpenAI-compatible, Gemini, Ollama, simulator
+  providers.js  streaming adapters: Anthropic SDK, OpenAI-compatible, Gemini, Ollama, Claude Code/Codex CLIs, simulator
   agents.js     model-agnostic tool loop, council fusion, default agents
   tools.js      sandboxed tools (files, web, shell with approval, memory, delegation, notify)
   missions.js   persistent mission scheduler with review, retry and repeat
   devices.js    devices, pairing, approvals, broadcast, push fallback
   push.js       Web Push: VAPID signing and aes128gcm encryption
   threads.js    conversations shared by all devices
+  skills.js     skill library: SKILL.md files, background runs, daily schedule, "from my day" generator
+  vault.js      second brain: Markdown vault layout, conversation export, search
+  router.js     auto routing: saved output, small model, big model
   keepawake.js  OS-level sleep prevention
 public/         the web app (no build step): HUD, console, missions, devices, voice
 deploy/         always-on service files for Linux, macOS and Windows

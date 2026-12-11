@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { EventEmitter } from 'node:events';
 import { pathToFileURL } from 'node:url';
+import { spawn, execFile } from 'node:child_process';
 import { loadConfig, ROOT } from './config.js';
 import { Store, json, readBody, id, safeEqual } from './util.js';
 import { Providers } from './providers.js';
@@ -15,6 +16,9 @@ import { KeepAwake } from './keepawake.js';
 import { availableTools } from './tools.js';
 import { vapidKeys } from './push.js';
 import { Threads } from './threads.js';
+import { Vault } from './vault.js';
+import { Skills } from './skills.js';
+import { Router } from './router.js';
 
 export function createClaudeOS(cfg = loadConfig()) {
   const bus = new EventEmitter();
@@ -27,7 +31,13 @@ export function createClaudeOS(cfg = loadConfig()) {
   if (envToken) secrets.data.ownerToken = envToken;
 
   core.vapid = vapidKeys(secrets);
+  // Settings changed from the app (e.g. the one-click engine switch) override the config file.
+  core.settings = new Store(path.join(cfg.dataDir, 'settings.json'), {});
+  if (core.settings.data.defaultModel) cfg.defaultModel = core.settings.data.defaultModel;
   core.providers = new Providers(cfg);
+  core.vault = new Vault(cfg);
+  core.router = new Router(core);
+  core.providers.resolveAuto = () => core.router.pick(3);
   core.threads = new Threads(core, new Store(path.join(cfg.dataDir, 'threads.json'), { threads: {} }));
   core.agents = new Store(path.join(cfg.dataDir, 'agents.json'), { agents: DEFAULT_AGENTS });
   // Installs from before the Claude OS name: rename the built-in agents that still carry the old one.
@@ -43,11 +53,12 @@ export function createClaudeOS(cfg = loadConfig()) {
   core.approvals = new Approvals(core);
   core.agentsRuntime = makeAgentRunner(core);
   core.missions = new Missions(core, new Store(path.join(cfg.dataDir, 'missions.json'), { missions: {} }));
+  core.skills = new Skills(core, new Store(path.join(cfg.dataDir, 'skills.json'), { runs: [], schedules: {}, lastScheduled: {} }));
   core.keepAwake = new KeepAwake((s) => bus.emit('keepawake', s));
   if (cfg.keepAwake.onStart) core.keepAwake.enable();
 
   // Fan bus events out to every connected device.
-  for (const ev of ['mission', 'missions', 'devices', 'approval', 'keepawake', 'agents', 'thread', 'threads']) {
+  for (const ev of ['mission', 'missions', 'devices', 'approval', 'keepawake', 'agents', 'thread', 'threads', 'skills', 'settings']) {
     bus.on(ev, (data) => core.devices.broadcast(ev, data));
   }
   const telemetry = setInterval(() => core.devices.broadcast('telemetry', telemetryNow(core)), 4000);
@@ -125,6 +136,11 @@ export function createClaudeOS(cfg = loadConfig()) {
     threads: core.threads.list(),
     pushKey: core.vapid.publicKey,
     pushEnabled: !!core.devices.store.data.devices[req.device.id]?.push,
+    skills: core.skills.list(),
+    skillRuns: core.skills.runs(),
+    vault: core.vault.stats(),
+    router: { small: cfg.router.small, big: cfg.router.big, smallNow: core.router.pick(2), bigNow: core.router.pick(3) },
+    terminal: cfg.tools.terminal.enabled,
   }));
 
   route('GET', '/api/events', async (req, res) => {
@@ -154,13 +170,30 @@ export function createClaudeOS(cfg = loadConfig()) {
       .filter((m) => m && typeof m.content === 'string' && ['user', 'assistant'].includes(m.role))
       .map(({ role, content }) => ({ role, content }));
     const agentName = core.agents.data.agents[body.agent || 'nexus']?.name || body.agent || 'Claude Prime';
-    const meta = body.mode === 'agent' ? `${agentName} · ${body.model || 'default'}`
-      : body.mode === 'council' ? `council · ${(body.models || []).length} models → ${body.model}` : body.model;
+    const metaFor = (model) => body.mode === 'agent' ? `${agentName} · ${model || 'default'}`
+      : body.mode === 'council' ? `council · ${(body.models || []).length} models → ${model}` : model;
+    let meta = metaFor(body.model);
     let answer = '';
     const track = (e) => { if (e.type === 'token') answer += e.text; if (e.type === 'step' && e.step > 1) answer += '\n\n'; send(e); };
     if (!messages.length || messages.at(-1).role !== 'user') { send({ type: 'error', error: 'messages must end with a user message' }); return res.end(); }
     const started = Date.now();
     try {
+      // "auto": the router answers from saved work, or picks the small or the big model.
+      if ((body.model || cfg.defaultModel) === 'auto' && body.mode !== 'council') {
+        const r = await core.router.route(messages.at(-1).content, { signal: ac.signal });
+        send({ type: 'route', tier: r.tier, model: r.model, reason: r.reason });
+        if (r.tier === 1) {
+          answer = `${r.run.output}\n\n*From your saved **${r.run.name}** run (${new Date(r.run.finishedAt).toLocaleString()}); no model was called. ` +
+            'Pick a model instead of auto for a fresh answer.*';
+          meta = `auto · tier 1 · saved ${r.run.name}`;
+          send({ type: 'token', text: answer });
+          thread && core.threads.finish(thread, answer, meta);
+          send({ type: 'done', answer, ms: Date.now() - started, meta });
+          return res.end();
+        }
+        body.model = r.model;
+        meta = metaFor(`auto · tier ${r.tier} · ${r.model}`);
+      }
       if (body.mode === 'agent') {
         const r = await core.agentsRuntime.runAgent({
           agentId: body.agent || 'nexus', model: body.model || undefined, task: messages.at(-1).content, history: messages.slice(0, -1),
@@ -168,7 +201,7 @@ export function createClaudeOS(cfg = loadConfig()) {
         });
         answer = r.answer;
         thread && core.threads.finish(thread, answer, meta);
-        send({ type: 'done', answer: r.answer, steps: r.steps, ms: Date.now() - started });
+        send({ type: 'done', answer: r.answer, steps: r.steps, ms: Date.now() - started, meta });
       } else if (body.mode === 'council') {
         const models = (body.models || []).slice(0, 6);
         if (models.length < 2) throw new Error('Council mode needs at least two models');
@@ -181,7 +214,7 @@ export function createClaudeOS(cfg = loadConfig()) {
           track({ type: 'token', text: t });
         }
         thread && core.threads.finish(thread, answer, meta);
-        send({ type: 'done', answer, ms: Date.now() - started });
+        send({ type: 'done', answer, ms: Date.now() - started, meta });
       }
     } catch (e) {
       if (ac.signal.aborted) {
@@ -269,6 +302,78 @@ export function createClaudeOS(cfg = loadConfig()) {
   });
   route('POST', '/api/keepawake', async (req, res, body) => json(res, 200, body.on ? core.keepAwake.enable() : core.keepAwake.disable()));
 
+  // ---------- skills ----------
+  route('GET', '/api/skills', async (req, res) => json(res, 200, { skills: core.skills.list(), runs: core.skills.runs() }));
+  route('POST', '/api/skills/generate', async (req, res, body) => json(res, 200, { created: await core.skills.generate(body.text, body.model) }));
+  route('POST', '/api/skills', async (req, res, body) => {
+    const sid = String(body.id || body.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    if (!sid || !String(body.body || '').trim()) return json(res, 400, { error: 'A name and instructions are required' });
+    core.skills.write(sid, { name: String(body.name || sid).slice(0, 60), description: String(body.description || '').slice(0, 200),
+      input: String(body.input || '').slice(0, 100), body: String(body.body) });
+    if (body.schedule !== undefined) core.skills.setSchedule(sid, String(body.schedule || ''));
+    core.skills.emit();
+    json(res, 200, core.skills.get(sid));
+  });
+  route('GET', '/api/skills/:id', async (req, res) => {
+    const s = core.skills.get(req.params.id);
+    s ? json(res, 200, s) : json(res, 404, { error: 'No such skill' });
+  });
+  route('POST', '/api/skills/:id/run', async (req, res, body) => json(res, 200, core.skills.run(req.params.id, { input: body.input || '' })));
+  route('POST', '/api/skills/:id/schedule', async (req, res, body) => { core.skills.setSchedule(req.params.id, String(body.time || '')); json(res, 200, { ok: true }); });
+  route('DELETE', '/api/skills/:id', async (req, res) => { core.skills.remove(req.params.id); json(res, 200, { ok: true }); });
+  route('GET', '/api/skill-runs/:id', async (req, res) => {
+    const r = core.skills.getRun(req.params.id);
+    r ? json(res, 200, r) : json(res, 404, { error: 'No such run' });
+  });
+  route('POST', '/api/skill-runs/:id/cancel', async (req, res) => { core.skills.cancel(req.params.id); json(res, 200, { ok: true }); });
+
+  // ---------- vault (second brain) ----------
+  const q = (req, k) => new URL(req.url, 'http://x').searchParams.get(k) || '';
+  route('GET', '/api/vault', async (req, res) => json(res, 200, core.vault.stats()));
+  route('GET', '/api/vault/list', async (req, res) => json(res, 200, core.vault.list(q(req, 'path') || '.')));
+  route('GET', '/api/vault/file', async (req, res) => json(res, 200, { path: q(req, 'path'), content: core.vault.read(q(req, 'path')) }));
+  route('GET', '/api/vault/search', async (req, res) => json(res, 200, core.vault.search(q(req, 'q'))));
+
+  // ---------- settings: one-click engine switch ----------
+  route('POST', '/api/settings', async (req, res, body) => {
+    if (body.defaultModel !== undefined) {
+      const ref = String(body.defaultModel);
+      if (ref !== 'auto') {
+        const pid = ref.split(':')[0];
+        if (!ref.includes(':') || !cfg.providers[pid]) return json(res, 400, { error: 'defaultModel must be "auto" or "provider:model"' });
+      }
+      cfg.defaultModel = core.settings.data.defaultModel = ref;
+    }
+    core.settings.save();
+    bus.emit('settings', { defaultModel: cfg.defaultModel });
+    json(res, 200, { defaultModel: cfg.defaultModel });
+  });
+
+  // ---------- terminal ----------
+  // Runs what you type, in the vault folder, streaming output as NDJSON. Off unless tools.terminal.enabled is true.
+  route('POST', '/api/terminal', async (req, res, body) => {
+    if (!cfg.tools.terminal.enabled) return json(res, 403, { error: 'The terminal is off. Set "tools": { "terminal": { "enabled": true } } in config/claude-os.json and restart.' });
+    const command = String(body.command || '').trim();
+    if (!command) return json(res, 400, { error: 'Type a command' });
+    console.log(`[terminal] ${req.device.name}: ${command}`);
+    res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+    const send = (e) => { if (!res.writableEnded) res.write(JSON.stringify(e) + '\n'); };
+    const win = process.platform === 'win32';
+    const child = spawn(command, { shell: true, cwd: cfg.vault.path, windowsHide: true, detached: !win, env: process.env });
+    const kill = () => {
+      if (child.exitCode !== null || !child.pid) return;
+      if (win) execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
+      else try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); }
+    };
+    const timer = setTimeout(() => { send({ type: 'out', stream: 'stderr', text: `\n[stopped after ${cfg.tools.terminal.timeoutSec}s]\n` }); kill(); },
+      (cfg.tools.terminal.timeoutSec || 600) * 1000);
+    res.on('close', () => { if (!res.writableEnded) kill(); });
+    child.stdout.on('data', (d) => send({ type: 'out', stream: 'stdout', text: d.toString() }));
+    child.stderr.on('data', (d) => send({ type: 'out', stream: 'stderr', text: d.toString() }));
+    child.on('error', (e) => send({ type: 'out', stream: 'stderr', text: e.message + '\n' }));
+    child.on('close', (code) => { clearTimeout(timer); send({ type: 'exit', code }); res.end(); });
+  });
+
   route('POST', '/api/memory', async (req, res, body) => {
     if (body.key) { core.memory.data.facts[body.key] = { value: String(body.value ?? ''), at: Date.now() }; core.memory.save(); }
     json(res, 200, { ok: true });
@@ -319,8 +424,9 @@ export function createClaudeOS(cfg = loadConfig()) {
   core.close = () => {
     clearInterval(telemetry);
     core.missions.stop();
+    core.skills.stop();
     core.keepAwake.disable();
-    for (const s of [core.agents, core.memory, core.devices.store, core.missions.store, core.threads.store]) s.flush();
+    for (const s of [core.agents, core.memory, core.devices.store, core.missions.store, core.threads.store, core.skills.store, core.settings]) s.flush();
     server.closeAllConnections?.();
     return new Promise((r) => server.close(r));
   };
@@ -364,6 +470,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   Access key:  ${core.ownerToken()}
   Data:        ${cfg.dataDir}
   Workspace:   ${cfg.workspace}
+  Vault:       ${cfg.vault.path}
+  Skills:      ${core.skills.list().map((s) => s.id + (s.schedule ? '@' + s.schedule : '')).join(' ') || 'none'}
   Providers:   ${core.providers.summary().map((p) => `${p.id}(${p.status})`).join(' ')}
 `);
   });

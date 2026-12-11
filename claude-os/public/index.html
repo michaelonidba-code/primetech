@@ -58,6 +58,7 @@
   <header class="topbar">
     <div class="logo"><span class="logo-mark">◉</span> CLAUDE OS</div>
     <div class="pills">
+      <button class="pill" id="pill-engine" title="Engine: the default model. Click to switch.">ENGINE —</button>
       <span class="pill" id="pill-links" title="Connected model providers">LINKS —</span>
       <span class="pill" id="pill-devices" title="Devices online">DEVICES —</span>
       <span class="pill" id="pill-missions" title="Active missions">MISSIONS —</span>
@@ -70,6 +71,21 @@
   <main class="layout">
     <!-- LEFT -->
     <aside class="col col-left" data-view="links">
+      <section class="panel" id="skills-panel">
+        <header class="panel-h"><h2>Skills</h2>
+          <div class="row tight"><button class="btn small" id="forge-btn" title="Describe your day and get skills for it">✨ From my day</button>
+          <button class="icon-btn" id="new-skill" title="New skill">＋</button></div></header>
+        <div id="skills" class="skill-grid"></div>
+        <h3 class="sub-h">Recent runs</h3>
+        <ul id="skill-runs" class="list"></ul>
+      </section>
+      <section class="panel" id="vault-panel">
+        <header class="panel-h"><h2>Second brain</h2><button class="icon-btn" id="vault-refresh" title="Refresh">⟳</button></header>
+        <div class="vault-stats" id="vault-stats"></div>
+        <form id="vault-search" class="row"><input id="vault-q" placeholder="Search notes, conversations, outputs" enterkeyhint="search"><button class="btn small">Search</button></form>
+        <ul id="vault-list" class="list"></ul>
+        <p class="hint" id="vault-path"></p>
+      </section>
       <section class="panel">
         <header class="panel-h"><h2>Neural links</h2><button class="icon-btn" id="refresh-models" title="Discover models">⟳</button></header>
         <ul id="providers" class="list"></ul>
@@ -148,6 +164,21 @@
         <ul id="devices" class="list"></ul>
       </section>
 
+      <section class="panel" id="engine-panel">
+        <header class="panel-h"><h2>Engine</h2></header>
+        <label class="mini block">Default model for chat, agents, missions and skills
+          <select id="engine-select"></select></label>
+        <div class="engine-quick" id="engine-quick"></div>
+        <p class="dim small" id="router-line"></p>
+      </section>
+
+      <section class="panel" id="terminal-panel">
+        <header class="panel-h"><h2>Terminal</h2><button class="icon-btn" id="term-clear" title="Clear">⌫</button></header>
+        <pre id="term-out" class="term-out"></pre>
+        <form id="term-form" class="term-in"><span class="dim">❯</span><input id="term-cmd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="command (runs in the vault)"><button class="btn small danger hidden" type="button" id="term-stop">Stop</button></form>
+        <p class="hint hidden" id="term-off">The terminal is off. To turn it on, set <code>"tools": { "terminal": { "enabled": true } }</code> in <code>config/claude-os.json</code> and restart Claude OS. Anyone signed in to Claude OS can then run commands on this computer.</p>
+      </section>
+
       <section class="panel">
         <header class="panel-h"><h2>System</h2></header>
         <div class="meter"><span>CPU load</span><div class="bar"><i id="cpu-bar"></i></div><b id="cpu-val">–</b></div>
@@ -173,7 +204,7 @@
   <nav class="mobile-nav">
     <button data-go="console" class="active">Console</button>
     <button data-go="ops">Ops</button>
-    <button data-go="links">Links</button>
+    <button data-go="links">Skills</button>
   </nav>
 </div>
 
@@ -188,6 +219,46 @@
     <div id="a-tools" class="chips"></div>
     <div class="row end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn danger hidden" id="a-delete" type="button">Delete</button><button class="btn primary" value="save">Save agent</button></div>
   </form>
+</dialog>
+<dialog id="skill-dialog" class="panel wide">
+  <form method="dialog" id="skill-form" class="stack">
+    <h2 id="sk-title">Skill</h2>
+    <input id="sk-name" placeholder="Name, e.g. Morning brief" required maxlength="60">
+    <input id="sk-desc" placeholder="One line: what it does" maxlength="200">
+    <textarea id="sk-body" rows="9" placeholder="Instructions: numbered steps and what the finished output should look like" required></textarea>
+    <div class="row">
+      <label class="mini">Runs daily at <input id="sk-time" type="time"></label>
+      <label class="mini grow">Asks for input <input id="sk-inputlabel" placeholder="e.g. Topic to research (leave empty for none)" maxlength="100"></label>
+    </div>
+    <p class="dim small" id="sk-file"></p>
+    <div class="row end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn danger hidden" id="sk-delete" type="button">Delete</button><button class="btn primary" value="save">Save skill</button></div>
+  </form>
+</dialog>
+<dialog id="run-dialog" class="panel">
+  <form method="dialog" id="run-form" class="stack">
+    <h2 id="run-title">Run skill</h2>
+    <p class="dim" id="run-desc"></p>
+    <textarea id="run-input" rows="3"></textarea>
+    <div class="row end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="run">Run</button></div>
+  </form>
+</dialog>
+<dialog id="forge-dialog" class="panel wide">
+  <form method="dialog" id="forge-form" class="stack">
+    <h2>Turn my day into skills</h2>
+    <p class="dim">Describe a normal day: what you check, write, research, send and decide. Claude OS proposes skills for the repeatable parts, and you can run each one with a click or on a schedule.</p>
+    <div class="forge-box"><textarea id="forge-text" rows="8" placeholder="e.g. I start by reading tech news and my notes from yesterday, then I plan content for my channel, answer emails about sponsorships, and at the end of the day I write down what I learned…" required></textarea>
+      <button type="button" class="icon-btn mic" id="forge-mic" title="Dictate">🎙</button></div>
+    <label class="mini block">Model <select id="forge-model"></select></label>
+    <div class="row end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="go" id="forge-go">Create skills</button></div>
+  </form>
+</dialog>
+<dialog id="view-dialog" class="panel wide">
+  <div class="stack">
+    <header class="panel-h"><h2 id="view-title">Output</h2><form method="dialog"><button class="icon-btn" title="Close">✕</button></form></header>
+    <p class="dim small" id="view-sub"></p>
+    <div id="view-body" class="view-body msg"></div>
+    <div class="row end"><button class="btn small" id="view-copy" type="button">Copy</button><button class="btn small primary" id="view-discuss" type="button">Discuss in console</button></div>
+  </div>
 </dialog>
 <div id="toasts" class="toasts"></div>
 

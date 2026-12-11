@@ -1,7 +1,11 @@
 {
   "port": 7777,
   "host": "0.0.0.0",
-  "defaultModel": "anthropic:claude-opus-5-5",
+  "defaultModel": "auto",
+
+  "vault": { "path": "./vault", "saveConversations": true },
+  "router": { "small": "anthropic:claude-haiku-5-5", "big": "anthropic:claude-opus-5-5" },
+  "skills": { "concurrency": 2 },
 
   "providers": {
     "anthropic": { "effort": "high" },
@@ -13,7 +17,8 @@
   "tools": {
     "files": { "enabled": true },
     "http": { "enabled": true },
-    "shell": { "enabled": false, "requireApproval": true, "timeoutSec": 120 }
+    "shell": { "enabled": false, "requireApproval": true, "timeoutSec": 120 },
+    "terminal": { "enabled": false }
   },
 
   "missions": { "concurrency": 2, "maxCycles": 20, "maxStepsPerCycle": 12 },
