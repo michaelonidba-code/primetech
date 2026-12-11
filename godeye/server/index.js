@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { spawn, execFile } from 'node:child_process';
 import { loadConfig, ROOT, legacyModel } from './config.js';
 import { Store, json, readBody, id, safeEqual } from './util.js';
-import { Providers } from './providers.js';
+import { Providers, findCommand, forgetCommand } from './providers.js';
 import { DEFAULT_AGENTS, makeAgentRunner } from './agents.js';
 import { Missions } from './missions.js';
 import { Devices, Approvals } from './devices.js';
@@ -67,7 +67,7 @@ export function createGodEye(cfg = loadConfig()) {
   if (cfg.keepAwake.onStart) core.keepAwake.enable();
 
   // Fan bus events out to every connected device.
-  for (const ev of ['mission', 'missions', 'devices', 'approval', 'keepawake', 'agents', 'thread', 'threads', 'skills', 'settings', 'today']) {
+  for (const ev of ['mission', 'missions', 'devices', 'approval', 'keepawake', 'agents', 'thread', 'threads', 'skills', 'settings', 'today', 'providers']) {
     bus.on(ev, (data) => core.devices.broadcast(ev, data));
   }
   const telemetry = setInterval(() => core.devices.broadcast('telemetry', telemetryNow(core)), 4000);
@@ -446,6 +446,39 @@ export function createGodEye(cfg = loadConfig()) {
     child.stderr.on('data', (d) => send({ type: 'out', stream: 'stderr', text: d.toString() }));
     child.on('error', (e) => send({ type: 'out', stream: 'stderr', text: e.message + '\n' }));
     child.on('close', (code) => { clearTimeout(timer); send({ type: 'exit', code }); res.end(); });
+  });
+
+  // ---------- install or update a coding-agent engine (Claude Code, Codex) on this computer ----------
+  // Fixed commands only: the official installers, or the tool's own update. Output streams back like the terminal.
+  route('POST', '/api/providers/:id/setup', async (req, res) => {
+    const p = cfg.providers[req.params.id];
+    if (p?.type !== 'cli' || !['claude', 'codex'].includes(p.command)) return json(res, 404, { error: 'Only Claude Code and Codex can be installed from here.' });
+    const win = process.platform === 'win32';
+    const exe = findCommand(p.command);
+    const npm = win ? 'npm.cmd' : 'npm';
+    const [file, args, label] = p.command === 'claude'
+      ? exe ? [exe, ['update'], 'Updating Claude Code']
+        : win ? ['powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://claude.ai/install.ps1 | iex'], 'Installing Claude Code']
+          : ['bash', ['-c', 'curl -fsSL https://claude.ai/install.sh | bash'], 'Installing Claude Code']
+      : [npm, ['install', '-g', '@openai/codex@latest'], exe ? 'Updating Codex' : 'Installing Codex'];
+    console.log(`[setup] ${req.device.name}: ${label}`);
+    res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+    const send = (e) => { if (!res.writableEnded) res.write(JSON.stringify(e) + '\n'); };
+    send({ type: 'out', stream: 'stdout', text: `${label}…\n` });
+    const shell = win && /\.(cmd|bat)$/i.test(file);
+    const child = spawn(shell ? `"${file}"` : file, args, { cwd: os.homedir(), windowsHide: true, shell, env: process.env });
+    const timer = setTimeout(() => { send({ type: 'out', stream: 'stderr', text: '\n[stopped after 10 minutes]\n' }); child.kill(); }, 600000);
+    child.stdout.on('data', (d) => send({ type: 'out', stream: 'stdout', text: d.toString() }));
+    child.stderr.on('data', (d) => send({ type: 'out', stream: 'stderr', text: d.toString() }));
+    child.on('error', (e) => send({ type: 'out', stream: 'stderr', text: e.message + '\n' }));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      forgetCommand(p.command);
+      const found = findCommand(p.command);
+      send({ type: 'exit', code, installed: !!found, path: found });
+      res.end();
+      bus.emit('providers', core.providers.summary());
+    });
   });
 
   route('POST', '/api/memory', async (req, res, body) => {

@@ -272,6 +272,9 @@ To use a skill you wrote for Claude Code, copy its folder into `vault/skills/`.
 * Live voice with OpenAI Realtime is OpenAI's model, not Claude; it hands real work to your GodEye engine through tools. Whisper + Kokoro and VoiceStudio are turn-based. Turn on **Interrupt by talking** in Systems → Voice to cut an answer off by speaking (it ignores quiet sounds, so speak up; on a loud speaker without headphones it may cut itself off). **Answer after a pause of** sets how long a silence ends your turn. Server voices (VoiceStudio, Kokoro) start speaking after the first sentence and make the rest while it plays; live turns ask the model for short spoken answers, and with **Fast routing for spoken questions** on, the Auto router skips its classifier call for them. VoiceStudio's Speed / quality setting (Fast, Balanced, Best) trades speed for sound.
 * There is no Obsidian plugin; GodEye and Obsidian share the vault folder instead.
 * Claude Code and Codex engines answer as a whole, not token by token, and need their command (`claude`, `codex`) installed and signed in on the GodEye computer.
+  **Systems → Neural links** has an **Install** / **Update** button for each: Claude Code uses the official installer from claude.ai (or `claude update`), Codex uses npm.
+  The Windows setup offers the same. After a first install, sign in once by running `claude` in a terminal on that computer.
+  GodEye also looks in the installers' folders (`~/.local/bin`, `%APPDATA%\npm`), so a tool installed after GodEye started is found without a restart.
 
 ## Develop
 

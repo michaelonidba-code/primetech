@@ -6,22 +6,41 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { lines, sseData } from './util.js';
 
-// Is a command on PATH? (Windows also tries PATHEXT, since npm installs `claude.cmd`.) Cached briefly.
+// Where a command lives: PATH first, then the folders installers put it in, since GodEye often starts
+// (at login, or as a service) with an older PATH than a terminal opened after the install. Cached briefly.
+// Windows also tries PATHEXT, since npm installs `claude.cmd` and the native installer `claude.exe`.
 const pathCache = new Map();
-export function onPath(cmd) {
+export function extraDirs() {
+  const HOME = process.env.USERPROFILE || process.env.HOME || '';
+  const win = process.platform === 'win32';
+  return [
+    path.join(HOME, '.local', 'bin'), // Claude Code native installer (all systems)
+    path.join(HOME, '.claude', 'local'), // older Claude Code local installs
+    ...(win ? [process.env.APPDATA && path.join(process.env.APPDATA, 'npm'), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'claude')]
+      : [path.join(HOME, '.npm-global', 'bin'), '/usr/local/bin', '/opt/homebrew/bin']),
+  ].filter(Boolean);
+}
+export function findCommand(cmd) {
   const hit = pathCache.get(cmd);
-  if (hit && Date.now() - hit.t < 30000) return hit.ok;
+  if (hit && Date.now() - hit.t < 30000) return hit.file;
   const exts = process.platform === 'win32' ? ['', ...(process.env.PATHEXT || '.EXE;.CMD;.BAT').split(';')] : [''];
-  let ok = false;
-  if (path.isAbsolute(cmd)) ok = fs.existsSync(cmd);
+  let file = null;
+  if (path.isAbsolute(cmd)) file = fs.existsSync(cmd) ? cmd : null;
   else {
-    for (const dir of (process.env.PATH || '').split(path.delimiter)) {
-      if (dir && exts.some((e) => { try { return fs.statSync(path.join(dir, cmd + e)).isFile(); } catch { return false; } })) { ok = true; break; }
+    const dirs = [...(process.env.PATH || '').split(path.delimiter), ...extraDirs()];
+    outer: for (const dir of dirs) {
+      if (!dir) continue;
+      for (const e of exts) {
+        const f = path.join(dir, cmd + e);
+        try { if (fs.statSync(f).isFile()) { file = f; break outer; } } catch { /* not here */ }
+      }
     }
   }
-  pathCache.set(cmd, { ok, t: Date.now() });
-  return ok;
+  pathCache.set(cmd, { file, t: Date.now() });
+  return file;
 }
+export const onPath = (cmd) => !!findCommand(cmd);
+export const forgetCommand = (cmd) => pathCache.delete(cmd);
 
 // Claude models that accept server-side refusal fallbacks.
 const FALLBACK_MODELS = /^claude-(fable-5|mythos-5|opus-5|sonnet-5-5)/;
@@ -200,16 +219,18 @@ export class Providers {
       case 'cli': {
         // A coding agent's command line (Claude Code, Codex) used as a model: the prompt goes in on stdin,
         // the answer comes back on stdout. It runs in the vault, so it can read your second brain itself.
-        if (!onPath(p.command)) throw new Error(`"${p.command}" is not installed or not on PATH`);
+        const exe = findCommand(p.command);
+        if (!exe) throw new Error(`"${p.command}" is not installed. Install it in Systems → Neural links (or run the GodEye setup again).`);
         const args = [...(p.args || [])];
         if (model && model !== 'default' && p.modelFlag) args.splice(p.modelAt ?? args.length, 0, p.modelFlag, model);
         const prompt = (system ? `${system}\n\n` : '') + (messages.length === 1 ? messages[0].content
           : 'Conversation so far:\n\n' + messages.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`).join('\n\n') +
             '\n\nReply to the last user message.');
-        const child = spawn(p.command, args, {
-          cwd: this.cfg.vault?.path || this.cfg.workspace, windowsHide: true,
-          shell: process.platform === 'win32', // .cmd shims need a shell on Windows
-          env: process.env,
+        // .cmd/.bat shims (npm installs) need a shell on Windows; a real .exe runs directly.
+        const shell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe);
+        const child = spawn(shell ? `"${exe}"` : exe, args, {
+          cwd: this.cfg.vault?.path || this.cfg.workspace, windowsHide: true, shell,
+          env: { ...process.env, PATH: [path.dirname(exe), process.env.PATH].join(path.delimiter) },
         });
         const onAbort = () => child.kill();
         signal?.addEventListener('abort', onAbort, { once: true });

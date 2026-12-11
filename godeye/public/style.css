@@ -466,3 +466,7 @@ dialog.wide { width: min(760px, 96vw); }
 }
 @media (max-width: 380px) { .tagline { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, .grid-bg { animation: none !important; transition: none !important; } }
+
+/* installing Claude Code / Codex from Neural links */
+.setup-out { height: 160px; margin: 10px 0 0; }
+.item .btn.small { flex: none; }

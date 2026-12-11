@@ -91,6 +91,7 @@ function connectEvents() {
   const on = (ev, fn) => es.addEventListener(ev, (m) => fn(JSON.parse(m.data)));
   on('telemetry', (t) => { S.state.telemetry = t; pushVitals(t); renderSystem(); renderPills(); });
   on('today', (t) => { Object.assign(S.state.today, t); renderToday(); });
+  on('providers', (list) => { S.state.providers = list; renderProviders(); renderEngine(); renderPills(); });
   on('devices', (d) => { S.state.devices = d; renderDevices(); renderPills(); });
   on('missions', (m) => { S.state.missions = m; renderMissions(); renderPills(); });
   on('mission', (u) => {
@@ -161,7 +162,9 @@ function renderProviders() {
     const status = p.status === 'no-key' ? `needs ${p.keyEnv}` : p.status === 'not-installed' ? `install the "${p.command}" command`
       : `${models.length} model${models.length === 1 ? '' : 's'}`;
     return `<li class="item"><span class="dot ${p.status}"></span><div class="grow"><div class="t">${esc(p.id)}</div>
-      <div class="s">${esc(p.type)} · ${esc(status)}</div></div><span class="badge">${esc(p.status)}</span></li>`;
+      <div class="s">${esc(p.type)} · ${esc(status)}</div></div>${p.type === 'cli' && ['claude', 'codex'].includes(p.command)
+        ? `<button class="btn small ${p.status === 'not-installed' ? 'primary' : ''}" data-setup="${esc(p.id)}" title="${p.status === 'not-installed' ? 'Install it on the GodEye computer' : 'Update to the newest version'}">${p.status === 'not-installed' ? 'Install' : 'Update'}</button>` : ''}
+      <span class="badge">${esc(p.status)}</span></li>`;
   }).join('');
 }
 
@@ -767,7 +770,54 @@ async function setEngine(ref) {
   catch (err) { toast('Engine', err.message); }
 }
 $('#engine-select').onchange = (e) => setEngine(e.target.value);
-$('#engine-quick').onclick = $('#engine-seg').onclick = (e) => { const b = e.target.closest('[data-engine]'); if (b && !b.classList.contains('on')) setEngine(b.dataset.engine); };
+$('#engine-quick').onclick = $('#engine-seg').onclick = (e) => {
+  const b = e.target.closest('[data-engine]');
+  if (!b || b.classList.contains('on')) return;
+  const p = S.state.providers.find((x) => x.id === b.dataset.engine.split(':')[0]);
+  if (p?.status === 'not-installed') {
+    showPanel('#links-panel');
+    return toast(`${b.textContent.replace(' ·', '')} is not installed`, 'Tap Install next to it in Neural links. It installs on the GodEye computer.');
+  }
+  setEngine(b.dataset.engine);
+};
+
+// Install or update Claude Code / Codex on the GodEye computer, with the output shown under Neural links.
+let setupBusy = false;
+$('#providers').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-setup]');
+  if (!b || setupBusy) return;
+  const p = S.state.providers.find((x) => x.id === b.dataset.setup);
+  const name = p.command === 'claude' ? 'Claude Code' : 'Codex';
+  const installing = p.status === 'not-installed';
+  if (!confirm(`${installing ? 'Install' : 'Update'} ${name} on the GodEye computer?${installing && p.command === 'claude' ? ' It uses the official installer from claude.ai.' : ''}`)) return;
+  setupBusy = true; b.disabled = true; b.textContent = installing ? 'Installing…' : 'Updating…';
+  const out = $('#setup-out'); out.textContent = ''; out.classList.remove('hidden');
+  const write = (t, cls = '') => { const sp = document.createElement('span'); if (cls) sp.className = cls; sp.textContent = t; out.append(sp); out.scrollTop = out.scrollHeight; };
+  let result = null;
+  try {
+    const r = await fetch(`/api/providers/${encodeURIComponent(p.id)}/setup`, { method: 'POST', credentials: 'same-origin', headers: { 'x-nexus': '1' } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        if (!line) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === 'out') write(ev.text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''), ev.stream === 'stderr' ? 'err' : '');
+        else if (ev.type === 'exit') result = ev;
+      }
+    }
+    if (result?.installed && !result.code) {
+      write(`\n✓ ${name} is ready (${result.path}).\n`, 'cmd');
+      toast(name, p.command === 'claude' && installing ? 'Installed. Sign in once: open a terminal on the GodEye computer and run "claude".' : 'Done.');
+    } else write(`\n${name} did not finish${result ? ` (exit ${result.code})` : ''}. See the lines above.\n`, 'err');
+  } catch (err) { write(`${err.message}\n`, 'err'); }
+  finally { setupBusy = false; renderProviders(); }
+});
 function showPanel(id) { goView('ops'); requestAnimationFrame(() => $(id).scrollIntoView({ behavior: 'smooth', block: 'start' })); }
 $('#pill-engine').onclick = () => showPanel('#engine-panel');
 

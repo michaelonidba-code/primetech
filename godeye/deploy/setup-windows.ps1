@@ -158,17 +158,29 @@ if (-not $cfg.PSObject.Properties['voice']) {
   $vm = Read-Host "Choose 1, 2, 3 or 4 [1]"
   $mode = switch ($vm) { '2' { 'local' } '3' { 'browser' } '4' { 'voicestudio' } default { 'realtime' } }
   if ($mode -eq 'realtime' -and -not [Environment]::GetEnvironmentVariable('OPENAI_API_KEY', 'User') -and -not $env:OPENAI_API_KEY) {
-    Write-Host "  No OpenAI key is saved yet. Run this setup again and add it, or choose another voice in Ops > Voice." -ForegroundColor Yellow
+    Write-Host "  No OpenAI key is saved yet. Run this setup again and add it, or choose another voice in Systems > Voice." -ForegroundColor Yellow
   }
-  if ($mode -eq 'voicestudio') { Write-Host "  Keep the VoiceStudio app open. Pick which of its voices to use in Ops > Voice." -ForegroundColor Green }
+  if ($mode -eq 'voicestudio') { Write-Host "  Keep the VoiceStudio app open. Pick which of its voices to use in Systems > Voice." -ForegroundColor Green }
   $cfg | Add-Member -NotePropertyName voice -NotePropertyValue ([ordered]@{ mode = $mode })
   $changed = $true
 }
 if ($changed) { $cfg | ConvertTo-Json -Depth 8 | Set-Content -Path $cfgFile -Encoding UTF8; Write-Host "Updated $cfgFile" }
-foreach ($e in @(@('claude', 'Claude Code'), @('codex', 'Codex'))) {
-  if (Get-Command $e[0] -ErrorAction SilentlyContinue) { Write-Host "  $($e[1]) found: it can be your engine (Ops > Engine in the app)." -ForegroundColor Green }
-  else { Write-Host "  $($e[1]) not installed; optional. Install it to use it as an engine." -ForegroundColor DarkGray }
+# Claude Code: install it (official installer) or bring it up to date, so it can be GodEye's engine.
+$claudeExe = Get-Command claude -ErrorAction SilentlyContinue
+if (-not $claudeExe -and (Test-Path "$env:USERPROFILE\.local\bin\claude.exe")) { $claudeExe = Get-Item "$env:USERPROFILE\.local\bin\claude.exe" }
+Write-Host ""
+if ($claudeExe) {
+  Write-Host "Claude Code found: $($claudeExe.Source)$($claudeExe.FullName)" -ForegroundColor Green
+  if (Ask "Update Claude Code to the newest version (Y/n)?") { & "$($claudeExe.Source)$($claudeExe.FullName)" update }
+} elseif (Ask "Claude Code is not installed. Install it now so GodEye can use it as an engine (Y/n)?") {
+  Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
+  $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+  if (Get-Command claude -ErrorAction SilentlyContinue) {
+    Write-Host "Claude Code installed. Sign in once: open a new PowerShell window and run  claude" -ForegroundColor Green
+  } else { Write-Host "  The Claude Code installer did not finish. You can install it later from GodEye: Systems > Neural links > Install." -ForegroundColor Yellow }
 }
+if (Get-Command codex -ErrorAction SilentlyContinue) { Write-Host "  Codex found: it can be your engine too." -ForegroundColor Green }
+else { Write-Host "  Codex not installed; optional. Install it from GodEye: Systems > Neural links." -ForegroundColor DarkGray }
 
 # 5. Let your phone reach GodEye on your home network (private networks only)
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
