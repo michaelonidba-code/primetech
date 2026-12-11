@@ -38,6 +38,7 @@ export function createClaudeOS(cfg = loadConfig()) {
   if (core.settings.data.voiceMode) cfg.voice.mode = core.settings.data.voiceMode;
   if (core.settings.data.voiceName) cfg.voice.realtime.voice = core.settings.data.voiceName;
   if (core.settings.data.voiceProfile !== undefined) cfg.voice.voicestudio.profileId = core.settings.data.voiceProfile;
+  if (core.settings.data.voiceSteps) cfg.voice.voicestudio.steps = core.settings.data.voiceSteps;
   core.providers = new Providers(cfg);
   core.vault = new Vault(cfg);
   core.router = new Router(core);
@@ -183,6 +184,9 @@ export function createClaudeOS(cfg = loadConfig()) {
     const track = (e) => { if (e.type === 'token') answer += e.text; if (e.type === 'step' && e.step > 1) answer += '\n\n'; send(e); };
     if (!messages.length || messages.at(-1).role !== 'user') { send({ type: 'error', error: 'messages must end with a user message' }); return res.end(); }
     const started = Date.now();
+    // A live voice turn: the answer is read aloud, so ask for something short and speakable (faster to write and to say).
+    const SPOKEN = 'This answer will be read aloud in a live voice conversation: reply in one to three short, natural sentences ' +
+      'unless asked for more detail, with no markdown, lists, tables, code or URLs.';
     try {
       // "auto": the router answers from saved work, or picks the small or the big model.
       if ((body.model || cfg.defaultModel) === 'auto' && body.mode !== 'council') {
@@ -202,7 +206,8 @@ export function createClaudeOS(cfg = loadConfig()) {
       }
       if (body.mode === 'agent') {
         const r = await core.agentsRuntime.runAgent({
-          agentId: body.agent || 'nexus', model: body.model || undefined, task: messages.at(-1).content, history: messages.slice(0, -1),
+          agentId: body.agent || 'nexus', model: body.model || undefined, history: messages.slice(0, -1),
+          task: messages.at(-1).content + (body.spoken ? `\n\n(${SPOKEN})` : ''),
           signal: ac.signal, onEvent: track, source: `console (${req.device.name})`,
         });
         answer = r.answer;
@@ -216,7 +221,7 @@ export function createClaudeOS(cfg = loadConfig()) {
         thread && core.threads.finish(thread, answer, meta);
         send({ type: 'done', answer: r.answer, ms: Date.now() - started });
       } else {
-        for await (const t of core.providers.stream(body.model, { system: body.system || '', messages, signal: ac.signal })) {
+        for await (const t of core.providers.stream(body.model, { system: [body.system, body.spoken && SPOKEN].filter(Boolean).join('\n\n'), messages, signal: ac.signal })) {
           track({ type: 'token', text: t });
         }
         thread && core.threads.finish(thread, answer, meta);
@@ -362,6 +367,11 @@ export function createClaudeOS(cfg = loadConfig()) {
       const id = String(body.voiceProfile);
       if (id.length > 200 || /[\s/\\]/.test(id)) return json(res, 400, { error: 'voiceProfile is not a valid profile id' });
       cfg.voice.voicestudio.profileId = core.settings.data.voiceProfile = id;
+    }
+    if (body.voiceSteps !== undefined) { // VoiceStudio quality: 8 fast, 16 balanced, 32 best
+      const n = Number(body.voiceSteps);
+      if (![8, 16, 32].includes(n)) return json(res, 400, { error: 'voiceSteps must be 8, 16 or 32' });
+      cfg.voice.voicestudio.steps = core.settings.data.voiceSteps = n;
     }
     core.settings.save();
     bus.emit('settings', { defaultModel: cfg.defaultModel, voice: core.voice.status() });

@@ -195,6 +195,12 @@ test('VoiceStudio mode speaks in a cloned voice and listens through VoiceStudio,
   assert.equal(gen.args.text, 'Hello there');
   assert.equal(gen.args.profile_id, 'me-123');
   assert.equal(gen.client, 'claude-os');
+  assert.equal(gen.args.steps, 8); // fast by default
+  assert.equal((await call('/api/settings', { method: 'POST', body: { voiceSteps: 7 } })).status, 400);
+  assert.equal((await getJson('/api/settings', { method: 'POST', body: { voiceSteps: 32 } })).voice.studio.steps, 32);
+  await call('/api/voice/speak', { method: 'POST', body: { text: 'best quality' } });
+  assert.equal(studio.calls.findLast((c) => c.name === 'generate_speech').args.steps, 32);
+  await getJson('/api/settings', { method: 'POST', body: { voiceSteps: 8 } });
 
   const audio = Buffer.alloc(4000, 3);
   const { text } = await getJson('/api/voice/transcribe', { method: 'POST', body: { audio: audio.toString('base64'), mime: 'audio/webm' } });
@@ -216,4 +222,18 @@ test('VoiceStudio closed gives a clear error', async () => {
   assert.match((await r.json()).error, /Is the VoiceStudio app open/);
   core.cfg.voice.voicestudio.url = saved;
   await getJson('/api/settings', { method: 'POST', body: { voiceMode: 'browser' } });
+});
+
+test('a live voice turn asks the model for a short, speakable answer', async () => {
+  const seenSystems = [];
+  const orig = core.providers.stream.bind(core.providers);
+  core.providers.stream = (model, opts) => { seenSystems.push(opts.system); return orig(model, opts); };
+  try {
+    for (const spoken of [true, undefined]) {
+      const r = await call('/api/chat', { method: 'POST', body: { mode: 'chat', model: SIM, text: 'hi', spoken } });
+      await r.text();
+    }
+  } finally { core.providers.stream = orig; }
+  assert.match(seenSystems[0], /read aloud/);
+  assert.doesNotMatch(seenSystems[1], /read aloud/);
 });

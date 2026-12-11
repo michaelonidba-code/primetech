@@ -38,7 +38,7 @@ export class Voice {
       mode: this.cfg.mode, voice: rt.voice, voices: REALTIME_VOICES, model: rt.model,
       realtimeReady: !!this.key(rt), realtimeKeyEnv: rt.apiKeyEnv,
       localReady: !!(lo.sttUrl && lo.ttsUrl), stt: lo.sttUrl, tts: lo.ttsUrl,
-      studio: { url: this.cfg.voicestudio.url, profileId: this.cfg.voicestudio.profileId, listens: this.cfg.voicestudio.transcribe !== false },
+      studio: { url: this.cfg.voicestudio.url, profileId: this.cfg.voicestudio.profileId, steps: this.cfg.voicestudio.steps, listens: this.cfg.voicestudio.transcribe !== false },
     };
   }
 
