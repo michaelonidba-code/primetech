@@ -130,8 +130,9 @@
         <div id="council-picker" class="chips hidden" aria-label="Council models"></div>
         <div id="log" class="log" aria-live="polite"></div>
         <form id="prompt-form" class="prompt">
+          <button type="button" class="live-btn" id="live" title="Live voice: talk hands-free (set it up in Ops → Voice)"><i></i>LIVE</button>
           <button type="button" class="icon-btn mic" id="mic" title="Voice input (hold or tap)">🎙</button>
-          <textarea id="prompt" rows="1" placeholder="Ask Claude OS…" title="Enter to send, Shift+Enter for a new line"></textarea>
+          <textarea id="prompt" rows="1" placeholder="Ask anything…" title="Enter to send, Shift+Enter for a new line"></textarea>
           <button type="button" class="btn danger hidden" id="stop">Stop</button>
           <button type="submit" class="btn primary" id="send">Send</button>
         </form>
@@ -170,6 +171,18 @@
           <select id="engine-select"></select></label>
         <div class="engine-quick" id="engine-quick"></div>
         <p class="dim small" id="router-line"></p>
+      </section>
+
+      <section class="panel" id="voice-panel">
+        <header class="panel-h"><h2>Voice</h2></header>
+        <label class="mini block">Live voice (the LIVE button in the console)
+          <select id="voice-mode">
+            <option value="browser">Browser speech (push to talk, free)</option>
+            <option value="realtime">OpenAI Realtime (live, interruptible)</option>
+            <option value="local">Whisper + Kokoro (local, hands-free)</option>
+          </select></label>
+        <label class="mini block" id="voice-name-wrap">Realtime voice <select id="voice-name"></select></label>
+        <p class="dim small" id="voice-line"></p>
       </section>
 
       <section class="panel" id="terminal-panel">

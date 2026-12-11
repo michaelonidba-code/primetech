@@ -14,6 +14,15 @@ const DEFAULTS = {
   // "auto" model routing: saved skill output, then the small model, then the big one.
   router: { small: 'anthropic:claude-haiku-5-5', big: 'anthropic:claude-opus-5-5', classify: true, cacheHours: 24 },
   skills: { concurrency: 2, model: '' },
+  // Voice: "browser" (built-in speech), "realtime" (OpenAI Realtime, live and interruptible) or
+  // "local" (turn-based through OpenAI-compatible speech-to-text and text-to-speech, e.g. Whisper + Kokoro).
+  voice: {
+    mode: 'browser',
+    realtime: { baseUrl: 'https://api.openai.com/v1', apiKeyEnv: 'OPENAI_API_KEY', model: 'gpt-realtime', voice: 'marin', transcribeModel: 'gpt-4o-mini-transcribe' },
+    local: { sttUrl: 'http://127.0.0.1:8000/v1', sttModel: 'Systran/faster-whisper-small', sttApiKeyEnv: '', language: '',
+      ttsUrl: 'http://127.0.0.1:8880/v1', ttsModel: 'kokoro', ttsVoice: 'af_heart', ttsApiKeyEnv: '' },
+    agentModel: '',
+  },
   defaultModel: 'anthropic:claude-opus-5-5',
   providers: {
     anthropic: { type: 'anthropic', apiKeyEnv: 'ANTHROPIC_API_KEY', effort: 'high',

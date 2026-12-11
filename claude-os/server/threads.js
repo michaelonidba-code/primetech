@@ -36,6 +36,13 @@ export class Threads {
     this.core.vault?.exportThread(t); // the second brain keeps every conversation
   }
 
+  /** Record a spoken exchange (live voice) as a user + assistant pair. */
+  addExchange(tid, user, assistant, deviceName, meta) {
+    const t = this.begin(tid, user, deviceName);
+    this.finish(t, assistant, meta);
+    return t;
+  }
+
   /** Drop the trailing user message after a failed request, so the user can retry. */
   fail(t) {
     if (t.messages.at(-1)?.role === 'user') t.messages.pop();

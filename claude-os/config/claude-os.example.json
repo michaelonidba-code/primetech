@@ -6,6 +6,11 @@
   "vault": { "path": "./vault", "saveConversations": true },
   "router": { "small": "anthropic:claude-haiku-5-5", "big": "anthropic:claude-opus-5-5" },
   "skills": { "concurrency": 2 },
+  "voice": {
+    "mode": "realtime",
+    "realtime": { "model": "gpt-realtime", "voice": "marin" },
+    "local": { "sttUrl": "http://127.0.0.1:8000/v1", "ttsUrl": "http://127.0.0.1:8880/v1", "ttsVoice": "af_heart" }
+  },
 
   "providers": {
     "anthropic": { "effort": "high" },

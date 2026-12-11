@@ -19,6 +19,7 @@ import { Threads } from './threads.js';
 import { Vault } from './vault.js';
 import { Skills } from './skills.js';
 import { Router } from './router.js';
+import { Voice, REALTIME_VOICES } from './voice.js';
 
 export function createClaudeOS(cfg = loadConfig()) {
   const bus = new EventEmitter();
@@ -34,6 +35,8 @@ export function createClaudeOS(cfg = loadConfig()) {
   // Settings changed from the app (e.g. the one-click engine switch) override the config file.
   core.settings = new Store(path.join(cfg.dataDir, 'settings.json'), {});
   if (core.settings.data.defaultModel) cfg.defaultModel = core.settings.data.defaultModel;
+  if (core.settings.data.voiceMode) cfg.voice.mode = core.settings.data.voiceMode;
+  if (core.settings.data.voiceName) cfg.voice.realtime.voice = core.settings.data.voiceName;
   core.providers = new Providers(cfg);
   core.vault = new Vault(cfg);
   core.router = new Router(core);
@@ -53,6 +56,7 @@ export function createClaudeOS(cfg = loadConfig()) {
   core.approvals = new Approvals(core);
   core.agentsRuntime = makeAgentRunner(core);
   core.missions = new Missions(core, new Store(path.join(cfg.dataDir, 'missions.json'), { missions: {} }));
+  core.voice = new Voice(core);
   core.skills = new Skills(core, new Store(path.join(cfg.dataDir, 'skills.json'), { runs: [], schedules: {}, lastScheduled: {} }));
   core.keepAwake = new KeepAwake((s) => bus.emit('keepawake', s));
   if (cfg.keepAwake.onStart) core.keepAwake.enable();
@@ -141,6 +145,7 @@ export function createClaudeOS(cfg = loadConfig()) {
     vault: core.vault.stats(),
     router: { small: cfg.router.small, big: cfg.router.big, smallNow: core.router.pick(2), bigNow: core.router.pick(3) },
     terminal: cfg.tools.terminal.enabled,
+    voice: core.voice.status(),
   }));
 
   route('GET', '/api/events', async (req, res) => {
@@ -344,9 +349,40 @@ export function createClaudeOS(cfg = loadConfig()) {
       }
       cfg.defaultModel = core.settings.data.defaultModel = ref;
     }
+    if (body.voiceMode !== undefined) {
+      if (!['browser', 'realtime', 'local'].includes(body.voiceMode)) return json(res, 400, { error: 'voiceMode must be browser, realtime or local' });
+      cfg.voice.mode = core.settings.data.voiceMode = body.voiceMode;
+    }
+    if (body.voiceName !== undefined) {
+      if (!REALTIME_VOICES.includes(body.voiceName)) return json(res, 400, { error: `voiceName must be one of ${REALTIME_VOICES.join(', ')}` });
+      cfg.voice.realtime.voice = core.settings.data.voiceName = body.voiceName;
+    }
     core.settings.save();
-    bus.emit('settings', { defaultModel: cfg.defaultModel });
-    json(res, 200, { defaultModel: cfg.defaultModel });
+    bus.emit('settings', { defaultModel: cfg.defaultModel, voice: core.voice.status() });
+    json(res, 200, { defaultModel: cfg.defaultModel, voice: core.voice.status() });
+  });
+
+  // ---------- voice ----------
+  route('POST', '/api/voice/realtime/session', async (req, res, body) => json(res, 200, await core.voice.realtimeSession({ voice: body.voice })));
+  route('POST', '/api/voice/tool', async (req, res, body) => json(res, 200, {
+    output: await core.voice.tool(String(body.name || ''), body.args || {}, { device: req.device.name, threadId: body.threadId }),
+  }));
+  // A finished spoken exchange from a live session, saved like any conversation (and so to the vault).
+  route('POST', '/api/voice/exchange', async (req, res, body) => {
+    const user = String(body.user || '').trim(), assistant = String(body.assistant || '').trim();
+    if (!user || !assistant) return json(res, 400, { error: 'user and assistant text are required' });
+    const t = core.threads.addExchange(body.threadId, `🎙 ${user}`, assistant, req.device.name, `live voice · ${cfg.voice.realtime.model}`);
+    json(res, 200, { threadId: t.id });
+  });
+  route('POST', '/api/voice/transcribe', async (req, res, body) => {
+    const audio = Buffer.from(String(body.audio || ''), 'base64');
+    if (audio.length < 200) return json(res, 400, { error: 'No audio received' });
+    json(res, 200, { text: await core.voice.transcribe(audio, String(body.mime || 'audio/webm')) });
+  });
+  route('POST', '/api/voice/speak', async (req, res, body) => {
+    const a = await core.voice.speech(body.text);
+    res.writeHead(200, { 'content-type': a.type, 'content-length': a.data.length, 'cache-control': 'no-store' });
+    res.end(a.data);
   });
 
   // ---------- terminal ----------
@@ -411,7 +447,7 @@ export function createClaudeOS(cfg = loadConfig()) {
       }
       const m = url.pathname.match(r.re);
       req.params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
-      const body = req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req);
+      const body = req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req, url.pathname === '/api/voice/transcribe' ? 12 * 2 ** 20 : undefined);
       await r.handler(req, res, body);
     } catch (e) {
       if (!res.headersSent) json(res, e.status || 500, { error: e.message });
