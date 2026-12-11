@@ -1,0 +1,221 @@
+// The GodEye layers: skills, the vault (second brain), the router, engines, settings and the terminal.
+// Runs against a real server with the offline simulator; no API keys needed.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { loadConfig } from '../server/config.js';
+import { createGodEye } from '../server/index.js';
+import { TOOLS } from '../server/tools.js';
+import { parseSkill } from '../server/skills.js';
+
+let core, base, cookie;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'godeye-layers-'));
+const vault = path.join(tmp, 'vault');
+const SIM = 'simulator:godeye-sim';
+
+// A stand-in for a coding-agent CLI: reads the prompt on stdin, prints it back in upper case.
+const fakeCli = path.join(tmp, 'fake-agent');
+fs.writeFileSync(fakeCli, '#!/usr/bin/env node\nlet s="";process.stdin.on("data",d=>s+=d).on("end",()=>{process.stdout.write("ENGINE["+process.argv.slice(2).join(" ")+"] "+s.trim().split("\\n").pop().toUpperCase())});\n');
+fs.chmodSync(fakeCli, 0o755);
+
+before(async () => {
+  const cfgFile = path.join(tmp, 'godeye.json');
+  fs.writeFileSync(cfgFile, JSON.stringify({
+    dataDir: path.join(tmp, 'data'), workspace: path.join(tmp, 'ws'), vault, defaultModel: SIM,
+    router: { small: SIM, big: SIM },
+    providers: {
+      fakecli: { type: 'cli', command: fakeCli, args: ['--print'], modelFlag: '--model', modelAt: 1, models: ['default', 'big'] },
+      missingcli: { type: 'cli', command: 'definitely-not-installed-xyz', models: ['default'] },
+    },
+    missions: { concurrency: 2, maxCycles: 2, maxStepsPerCycle: 4 },
+  }));
+  core = createGodEye(loadConfig(cfgFile));
+  await new Promise((r) => core.server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${core.server.address().port}`;
+  const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: core.ownerToken(), name: 'Layers' }) });
+  cookie = r.headers.get('set-cookie').split(';')[0];
+});
+after(async () => { await core.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+const call = (p, { method = 'GET', body } = {}) => fetch(base + p, {
+  method, headers: { 'x-nexus': '1', cookie, ...(body ? { 'content-type': 'application/json' } : {}) },
+  body: body ? JSON.stringify(body) : undefined,
+});
+const getJson = async (p, opts) => (await call(p, opts)).json();
+const events = async (p, body) => (await (await call(p, { method: 'POST', body })).text()).trim().split('\n').map((l) => JSON.parse(l));
+async function waitRun(rid) {
+  for (let i = 0; i < 200; i++) {
+    const r = await getJson(`/api/skill-runs/${rid}`);
+    if (!['queued', 'running'].includes(r.status)) return r;
+    await new Promise((res) => setTimeout(res, 50));
+  }
+  throw new Error('skill run did not finish');
+}
+
+// ---------- vault ----------
+test('the vault is laid out like a Karpathy-style Obsidian vault', () => {
+  for (const f of ['AGENTS.md', 'index.md', 'raw/index.md', 'raw/conversations', 'wiki/index.md', 'outputs/index.md', 'skills']) {
+    assert.ok(fs.existsSync(path.join(vault, f)), f);
+  }
+});
+
+test('an existing vault file is never overwritten', async () => {
+  fs.writeFileSync(path.join(vault, 'AGENTS.md'), '# mine');
+  core.vault.init();
+  assert.equal(fs.readFileSync(path.join(vault, 'AGENTS.md'), 'utf8'), '# mine');
+});
+
+test('every conversation is saved to raw/conversations', async () => {
+  const ev = await events('/api/chat', { mode: 'direct', model: SIM, text: 'remember the blue project' });
+  const tid = ev.find((e) => e.type === 'thread').id;
+  const files = fs.readdirSync(path.join(vault, 'raw/conversations')).filter((f) => f.includes(tid));
+  assert.equal(files.length, 1);
+  const text = fs.readFileSync(path.join(vault, 'raw/conversations', files[0]), 'utf8');
+  assert.match(text, /remember the blue project/);
+  assert.match(text, /conversation: /);
+  const hits = await getJson('/api/vault/search?q=blue%20project');
+  assert.ok(hits.some((h) => h.path.includes(tid)));
+});
+
+test('file tools reach the vault with a vault/ prefix and stay inside it', async () => {
+  const ctx = { cfg: core.cfg };
+  await TOOLS.write_file.run({ path: 'vault/wiki/blue.md', content: 'Blue project notes' }, ctx);
+  assert.ok(fs.existsSync(path.join(vault, 'wiki/blue.md')));
+  assert.match(await TOOLS.read_file.run({ path: 'vault/wiki/blue.md' }, ctx), /Blue project/);
+  await assert.rejects(TOOLS.read_file.run({ path: 'vault/../godeye.json' }, ctx), /outside the vault/);
+  assert.match(await TOOLS.vault_search.run({ query: 'blue' }, { ...ctx, vault: core.vault }), /wiki\/blue\.md/);
+});
+
+test('the vault API lists and opens files but refuses paths outside it', async () => {
+  const st = await getJson('/api/state');
+  assert.ok(st.vault.wiki >= 1);
+  const list = await getJson('/api/vault/list?path=wiki');
+  assert.ok(list.find((f) => f.name === 'blue.md'));
+  assert.equal((await getJson('/api/vault/file?path=wiki/blue.md')).content, 'Blue project notes');
+  assert.equal((await call('/api/vault/file?path=../godeye.json')).status, 400);
+});
+
+// ---------- skills ----------
+test('starter skills are installed as SKILL.md files', async () => {
+  const { skills } = await getJson('/api/skills');
+  for (const id of ['morning-brief', 'compile-wiki', 'research-digest', 'weekly-review']) assert.ok(skills.find((s) => s.id === id), id);
+  const { meta, body } = parseSkill(fs.readFileSync(path.join(vault, 'skills/morning-brief/SKILL.md'), 'utf8'));
+  assert.equal(meta.name, 'Morning brief');
+  assert.ok(body.length > 50);
+});
+
+test('a skill runs in the background and its output is saved to the vault', async () => {
+  const run = await getJson('/api/skills/morning-brief/run', { method: 'POST', body: {} });
+  assert.equal(run.status, 'queued');
+  const done = await waitRun(run.id);
+  assert.equal(done.status, 'done', done.error);
+  assert.ok(done.output.length > 10);
+  assert.match(done.file, /^outputs\/skills\/morning-brief\/.+\.md$/);
+  assert.ok(fs.readFileSync(path.join(vault, done.file), 'utf8').includes(done.output.slice(0, 30)));
+  const { skills } = await getJson('/api/skills');
+  assert.equal(skills.find((s) => s.id === 'morning-brief').lastRun.status, 'done');
+});
+
+test('skills take input', async () => {
+  const run = await getJson('/api/skills/research-digest/run', { method: 'POST', body: { input: 'solid-state batteries' } });
+  const done = await waitRun(run.id);
+  assert.equal(done.status, 'done');
+  assert.equal(done.input, 'solid-state batteries');
+});
+
+test('scheduled skills run once a day at their time', async () => {
+  assert.equal((await call('/api/skills/weekly-review/schedule', { method: 'POST', body: { time: '25:99' } })).status, 400);
+  assert.equal((await call('/api/skills/weekly-review/schedule', { method: 'POST', body: { time: '00:00' } })).status, 200);
+  core.skills.store.data.lastScheduled['weekly-review'] = ''; // pretend it has not run today
+  const before = core.skills.store.data.runs.length;
+  core.skills.tickSchedule();
+  core.skills.tickSchedule(); // a second tick the same day does nothing
+  const runs = core.skills.store.data.runs.filter((r) => r.skill === 'weekly-review' && r.trigger === 'schedule');
+  assert.equal(core.skills.store.data.runs.length, before + 1);
+  assert.equal(runs.length, 1);
+  await waitRun(runs[0].id);
+  assert.equal((await getJson('/api/skills')).skills.find((s) => s.id === 'weekly-review').schedule, '00:00');
+});
+
+test('"turn my day into skills" writes new SKILL.md files', async () => {
+  const { created } = await getJson('/api/skills/generate', { method: 'POST', body: { text: 'I read my notes every morning, sort them, then plan the day.' } });
+  assert.deepEqual(created.map((s) => s.id).sort(), ['daily-plan', 'inbox-triage']);
+  assert.ok(fs.existsSync(path.join(vault, 'skills/inbox-triage/SKILL.md')));
+  assert.equal(created.find((s) => s.id === 'daily-plan').schedule, '07:30');
+  // Running it again never overwrites: new ids get a suffix.
+  const again = await getJson('/api/skills/generate', { method: 'POST', body: { text: 'same day' } });
+  assert.ok(again.created.every((s) => /-2$/.test(s.id)));
+});
+
+test('skills can be written and deleted from the app', async () => {
+  const s = await getJson('/api/skills', { method: 'POST', body: { name: 'Say hi', description: 'test', body: 'Say hi.' } });
+  assert.equal(s.id, 'say-hi');
+  assert.equal((await call('/api/skills/say-hi', { method: 'DELETE' })).status, 200);
+  assert.ok(!fs.existsSync(path.join(vault, 'skills/say-hi')));
+});
+
+// ---------- router ----------
+test('auto routes to saved work (tier 1) without calling a model', async () => {
+  const ev = await events('/api/chat', { mode: 'direct', model: 'auto', text: "what's in my morning brief today?" });
+  const route = ev.find((e) => e.type === 'route');
+  assert.equal(route.tier, 1);
+  const done = ev.at(-1);
+  assert.equal(done.type, 'done');
+  assert.match(done.answer, /saved \*\*Morning brief\*\*/);
+});
+
+test('auto sends simple requests to the small model and hard ones to the big model', async () => {
+  core.cfg.router.small = SIM; core.cfg.router.big = 'fakecli:big';
+  const easy = await events('/api/chat', { mode: 'direct', model: 'auto', text: 'hi' });
+  assert.equal(easy.find((e) => e.type === 'route').tier, 2);
+  assert.equal(easy.find((e) => e.type === 'route').model, SIM);
+  const hard = await events('/api/chat', { mode: 'direct', model: 'auto', text: 'write a plan to build a home lab with backups and monitoring for my family photos' });
+  const r = hard.find((e) => e.type === 'route');
+  assert.equal(r.tier, 3);
+  assert.equal(r.model, 'fakecli:big');
+  assert.match(hard.at(-1).answer, /^ENGINE\[--print --model big\]/);
+  core.cfg.router.big = SIM;
+});
+
+test('the router falls back when its models are not connected', () => {
+  core.cfg.router.big = 'missingcli:default';
+  assert.equal(core.router.pick(3), SIM); // falls back to the default model
+  core.cfg.router.big = SIM;
+});
+
+// ---------- engines ----------
+test('coding-agent CLIs work as engines and report when not installed', async () => {
+  const st = await getJson('/api/state');
+  assert.equal(st.providers.find((p) => p.id === 'fakecli').status, 'ready');
+  assert.equal(st.providers.find((p) => p.id === 'missingcli').status, 'not-installed');
+  const ev = await events('/api/chat', { mode: 'direct', model: 'fakecli:default', text: 'hello engine' });
+  assert.equal(ev.at(-1).answer, 'ENGINE[--print] HELLO ENGINE');
+  const bad = await events('/api/chat', { mode: 'direct', model: 'missingcli:default', text: 'x' });
+  assert.match(bad.at(-1).error, /not installed/);
+});
+
+test('the engine switch changes and persists the default model', async () => {
+  assert.equal((await call('/api/settings', { method: 'POST', body: { defaultModel: 'nope' } })).status, 400);
+  assert.equal((await getJson('/api/settings', { method: 'POST', body: { defaultModel: 'fakecli:default' } })).defaultModel, 'fakecli:default');
+  assert.equal((await getJson('/api/state')).defaultModel, 'fakecli:default');
+  core.settings.flush();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'data/settings.json'), 'utf8')).defaultModel, 'fakecli:default');
+  await getJson('/api/settings', { method: 'POST', body: { defaultModel: 'auto' } });
+  // Missions and agents with no model use the router's big model when the default is auto.
+  assert.equal(core.providers.parse().providerId, 'simulator');
+  await getJson('/api/settings', { method: 'POST', body: { defaultModel: SIM } });
+});
+
+// ---------- terminal ----------
+test('the terminal is off by default and streams output when enabled', async () => {
+  assert.equal((await call('/api/terminal', { method: 'POST', body: { command: 'echo hi' } })).status, 403);
+  core.cfg.tools.terminal.enabled = true;
+  const ev = await events('/api/terminal', { command: 'echo terminal-ok && ls' });
+  const out = ev.filter((e) => e.type === 'out').map((e) => e.text).join('');
+  assert.match(out, /terminal-ok/);
+  assert.match(out, /AGENTS\.md/); // runs in the vault
+  assert.deepEqual(ev.at(-1), { type: 'exit', code: 0 });
+  core.cfg.tools.terminal.enabled = false;
+});

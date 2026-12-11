@@ -1,0 +1,6 @@
+node_modules/
+data/
+workspace/
+config/godeye.json
+config/nexus.json
+vault/

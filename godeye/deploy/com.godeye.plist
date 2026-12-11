@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- macOS: run GodEye at login and keep it alive.
+     1. Replace /Users/YOU/primetech/godeye and the node path (run `which node`).
+     2. cp deploy/com.godeye.plist ~/Library/LaunchAgents/
+     3. launchctl load -w ~/Library/LaunchAgents/com.godeye.plist
+     API keys: add them under EnvironmentVariables below, or set keepAwake/onStart in config. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.godeye</string>
+  <key>ProgramArguments</key>
+  <array><string>/usr/local/bin/node</string><string>server/index.js</string></array>
+  <key>WorkingDirectory</key><string>/Users/YOU/primetech/godeye</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>ANTHROPIC_API_KEY</key><string></string>
+  </dict>
+  <key>StandardOutPath</key><string>/tmp/godeye.log</string>
+  <key>StandardErrorPath</key><string>/tmp/godeye.log</string>
+</dict>
+</plist>
