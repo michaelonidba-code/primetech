@@ -105,6 +105,8 @@ function connectEvents() {
   on('agents', (a) => { S.state.agents = a; renderAgents(); renderSelects(); });
   on('keepawake', (k) => { S.state.keepAwake = k; renderSystem(); renderPills(); });
   on('approval', handleApproval);
+  on('control', (c) => { S.state.control = c; renderControl(); renderPills(); });
+  on('briefing', (b) => { S.state.briefing = b; renderBriefing(); });
   on('threads', (list) => {
     S.state.threads = list;
     if (S.threadId && !list.some((t) => t.id === S.threadId) && !S.busy) { setThread(''); renderHistory(); }
@@ -149,6 +151,7 @@ function renderPills() {
   const running = st.missions.filter((m) => m.status === 'running').length;
   set('#pill-missions', `MISSIONS ${running} ACTIVE`, running ? 'hot' : '');
   set('#pill-awake', `AWAKE ${st.keepAwake.active ? 'ON' : 'OFF'}`, st.keepAwake.active ? 'ok' : '');
+  set('#pill-control', st.control?.full ? 'CONTROL · FULL' : 'CONTROL · ASK', st.control?.full ? 'warn' : '');
   set('#pill-vault', st.vault ? 'VAULT · CONNECTED' : 'VAULT —', st.vault ? 'ok' : '');
   set('#pill-term', `TERMINAL · ${st.terminal ? 'ON' : 'OFF'}`, st.terminal ? 'ok' : '');
   $('#dock-term-state').textContent = st.terminal ? 'on' : 'off';
@@ -262,6 +265,8 @@ function renderSystem() {
   $('#t-screen').checked = !!S.wakeLock;
   $('#t-push').checked = !!S.state.pushEnabled;
   renderSecurity();
+  renderControl();
+  renderBriefing();
   if (!S.busy) S.energy = 0.15 + Math.min(0.5, t.activeMissions * 0.15);
   $('#core-sub').textContent = t.activeMissions ? `${t.activeMissions} mission${t.activeMissions > 1 ? 's' : ''} in progress` : 'all systems nominal';
 }
@@ -1113,6 +1118,53 @@ function renderVoice() {
     : v.mode === 'browser' ? 'Tap to talk for one message. Escape cancels.' : 'Tap to talk, then pause to send. Escape cancels.';
   updateChips();
 }
+// ================= full control and the morning briefing =================
+function renderControl() {
+  const c = S.state.control;
+  if (!c) return;
+  $('#t-control').checked = c.full;
+  $('#control-box').classList.toggle('on', c.full);
+  $('#control-line').innerHTML = c.full
+    ? `ON: agents run commands, open apps and change files anywhere on this computer (from <code>${esc(c.home)}</code>) without asking. Destructive commands (formatting, wiping drives, shutting down) still ask on your devices. Every command is listed below and saved in <code>data/control-log.jsonl</code>.`
+    : 'Off: agents work only inside the GodEye workspace and vault, and each command needs your approval.';
+  $('#control-log').innerHTML = (c.recent || []).map((e) => `<li><span class="mono small">${esc(e.command)}</span><span class="dim small">${e.exit ? '✗ ' + e.exit : '✓'} · ${new Date(e.at).toLocaleTimeString()} · ${esc(e.source || '')}</span></li>`).join('');
+}
+$('#t-control').onchange = async (e) => {
+  const on = e.target.checked;
+  if (on && !confirm('Give GodEye full control of this computer?\n\nIts agents will run commands, open apps and read, change or delete files anywhere you can, without asking first. ' +
+    'Only destructive commands (formatting, wiping drives, shutting down) will still ask.\n\nAnyone signed in to GodEye can use this. Turn it on only on a computer you own.')) { e.target.checked = false; return; }
+  try { S.state.control = await api('/api/control', { method: 'POST', body: { full: on } }); renderControl(); renderPills(); toast('Full control', on ? 'On' : 'Off'); }
+  catch (err) { e.target.checked = !on; toast('Full control', err.message); }
+};
+
+function renderBriefing() {
+  const b = S.state.briefing;
+  if (!b) return;
+  $('#brief-on').checked = b.on;
+  if (document.activeElement !== $('#brief-time')) $('#brief-time').value = b.time;
+  $('#brief-host').checked = b.host;
+  $('#brief-screens').checked = b.screens;
+  $('#brief-skill').innerHTML = (S.state.skills || []).map((s) => `<option value="${esc(s.id)}" ${s.id === b.skill ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
+  const where = [b.host && 'this computer\'s speakers', b.screens && 'open screens'].filter(Boolean).join(' and ') || 'a notification only';
+  const ls = b.lastSpoken || {};
+  $('#brief-line').innerHTML = (b.on ? `Every day at <b>${esc(b.time)}</b> GodEye prepares your brief and reads it on ${where}, with a notification on your phone. The computer must be on and awake then.` : 'Off.') +
+    (ls.at ? `<br>Last read ${new Date(ls.at).toLocaleString()}${ls.via ? ` (${esc(ls.via === 'system' ? 'system voice' : ls.via)})` : ''}${ls.error ? ` · <span class="warn">${esc(ls.error)}</span>` : ''}.` : '');
+}
+async function setBriefing(body) {
+  try { S.state.briefing = await api('/api/briefing', { method: 'POST', body }); renderBriefing(); }
+  catch (err) { toast('Briefing', err.message); renderBriefing(); }
+}
+$('#brief-on').onchange = (e) => setBriefing({ on: e.target.checked });
+$('#brief-time').onchange = (e) => e.target.value && setBriefing({ time: e.target.value });
+$('#brief-skill').onchange = (e) => setBriefing({ skill: e.target.value });
+$('#brief-host').onchange = (e) => setBriefing({ host: e.target.checked });
+$('#brief-screens').onchange = (e) => setBriefing({ screens: e.target.checked });
+$('#brief-now').onclick = async () => {
+  try { await api('/api/briefing/run', { method: 'POST' }); toast('Briefing', 'Preparing it now; it will be read aloud when ready.'); }
+  catch (err) { toast('Briefing', err.message); }
+};
+$('#brief-test').onclick = () => api('/api/briefing/say', { method: 'POST', body: {} }).catch((err) => toast('Briefing', err.message));
+
 async function setVoice(body) {
   try { const r = await api('/api/settings', { method: 'POST', body }); S.state.voice = r.voice; renderVoice(); }
   catch (err) { toast('Voice', err.message); }

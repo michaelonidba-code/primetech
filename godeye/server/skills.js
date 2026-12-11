@@ -226,6 +226,7 @@ export class Skills {
       this.store.save();
       this.emit();
       this.pump();
+      this.core.briefing?.finished(r).catch((e) => console.error('[briefing]', e.message));
     }
   }
 

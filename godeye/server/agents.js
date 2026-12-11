@@ -1,6 +1,7 @@
 // Agent runtime: a model-agnostic tool loop that works with any provider, plus
 // "council" mode, which runs several models in parallel and fuses their answers.
 import { availableTools, TOOLS } from './tools.js';
+import os from 'node:os';
 import { truncate } from './util.js';
 
 export const DEFAULT_AGENTS = {
@@ -53,6 +54,10 @@ export function makeAgentRunner(core) {
     const tools = availableTools(cfg, agent.tools);
     const system = agent.system + (tools.length ? toolPrompt(tools) : '') +
       `\n\nCurrent time: ${new Date().toISOString()}. Workspace files live under the GodEye workspace directory.` +
+      (cfg.control?.full && tools.some((t) => t.name === 'shell')
+        ? `\n\nFULL CONTROL IS ON: you may operate this computer (${process.platform}, home folder ${os.homedir()}). Run commands with shell, ` +
+          'open apps, files and sites with open, and use absolute paths with the file tools. Act, check the result, and report what you changed. ' +
+          'Destructive commands (formatting, deleting whole drives, shutting down) still need the operator\'s approval.' : '') +
       (core.vault && tools.some((t) => t.gate === 'files') ? core.vault.context() : '');
     const messages = [...history, { role: 'user', content: task }];
     const ctx = { ...core, signal, depth, source, onEvent, runAgent };

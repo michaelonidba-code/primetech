@@ -255,11 +255,26 @@ schedule: ""
 Edit skills in the app (the ⋯ button on a skill), in Obsidian, or with Claude Code. Changes show up at once.
 To use a skill you wrote for Claude Code, copy its folder into `vault/skills/`.
 
+## Full control and the morning briefing
+
+**Full control** (Systems → System, off by default) lets GodEye's agents operate the computer it runs on: run commands
+from your home folder without asking, open apps, files and websites, and read or write files anywhere you can.
+Commands that could wreck the machine (formatting or wiping drives, deleting a whole drive or home folder, shutting down,
+deleting system registry keys) still ask on your devices first. Every command is listed in the panel and saved in
+`data/control-log.jsonl`. The **CONTROL** pill at the top shows whether it is on. Turn it off with the same switch.
+
+**Morning briefing** (Systems → Morning briefing, on by default at 08:45) runs the *Morning brief* skill every day and
+reads it aloud on the GodEye computer's speakers, in your VoiceStudio or Kokoro voice when that is your voice mode and
+otherwise in the system voice. Your phone gets a notification with the summary. You can change the time and the skill,
+also have open GodEye screens speak it, test the voice, or click **Brief me now**. The computer must be on and awake at
+that time: turn on **Keep host awake**, or set Windows not to sleep. If it was asleep, the briefing runs as soon as GodEye is running again that day.
+
 ## Security model
 
 * Every device has its own token, stored only as a hash, and can be revoked from the Devices panel. Pairing codes work once and expire after 10 minutes.
 * Cookies are `HttpOnly` and `SameSite=Strict`. Writes also need a custom header, so other websites cannot send commands to GodEye. Login is rate-limited.
 * File tools cannot leave the workspace and the vault. The shell tool is off by default, and when on it asks for approval on your devices before every command.
+* **Full control** removes both limits for the agents (see above) for anyone signed in to GodEye. Only destructive commands still ask. Turn it on only on your own computer, with only your own devices paired.
 * The terminal panel is off by default. When on, it runs commands without asking, for anyone signed in, so pair only your own devices.
 * API keys stay on the server. Browsers never see them.
 

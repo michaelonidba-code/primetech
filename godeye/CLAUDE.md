@@ -22,10 +22,13 @@ When someone opens this folder in Claude Code and asks to set up GodEye, walk th
 5. **Engine.** If `claude` or `codex` is installed, explain the engine switch (the switch at the top, or Systems → Engine) and the Auto router.
 6. **Voice.** Live voice is set in Systems → Voice: OpenAI Realtime (needs `OPENAI_API_KEY`), local Whisper + Kokoro
    (`voice.local` URLs in the config), VoiceStudio (their cloned voice; the VoiceStudio app must be open), or browser speech. Phones need the HTTPS address for the microphone.
-7. **Phone.** Point them to README → "Connect your phone".
+7. **Morning briefing and full control.** The spoken morning briefing (Systems → Morning briefing) is on at 08:45 by default;
+   ask what time suits them. Full control (Systems → System) lets agents run commands anywhere on the computer; it is off
+   by default, and only they should turn it on.
+8. **Phone.** Point them to README → "Connect your phone".
 
 ## Layout
 
-- `server/` back end: `index.js` routes, `skills.js`, `vault.js`, `today.js` (TODAY.md + week activity), `router.js`, `voice.js`, `providers.js`, `agents.js`, `tools.js`, `missions.js`.
+- `server/` back end: `index.js` routes, `skills.js`, `vault.js`, `today.js` (TODAY.md + week activity), `control.js` (full control, morning briefing), `router.js`, `voice.js`, `providers.js`, `agents.js`, `tools.js`, `missions.js`.
 - `public/` web app: `index.html`, `app.js`, `style.css`.
 - `vault/`, `data/`, `workspace/` are user data and are git-ignored.

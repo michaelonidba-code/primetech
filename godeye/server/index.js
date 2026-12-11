@@ -21,6 +21,7 @@ import { Skills } from './skills.js';
 import { Router } from './router.js';
 import { Voice, REALTIME_VOICES } from './voice.js';
 import { Today, activity } from './today.js';
+import { Control, Briefing } from './control.js';
 
 export function createGodEye(cfg = loadConfig()) {
   const bus = new EventEmitter();
@@ -63,11 +64,13 @@ export function createGodEye(cfg = loadConfig()) {
   core.voice = new Voice(core);
   core.skills = new Skills(core, new Store(path.join(cfg.dataDir, 'skills.json'), { runs: [], schedules: {}, lastScheduled: {} }));
   core.today = new Today(core);
+  core.control = new Control(core);
+  core.briefing = new Briefing(core);
   core.keepAwake = new KeepAwake((s) => bus.emit('keepawake', s));
   if (cfg.keepAwake.onStart) core.keepAwake.enable();
 
   // Fan bus events out to every connected device.
-  for (const ev of ['mission', 'missions', 'devices', 'approval', 'keepawake', 'agents', 'thread', 'threads', 'skills', 'settings', 'today', 'providers']) {
+  for (const ev of ['mission', 'missions', 'devices', 'approval', 'keepawake', 'agents', 'thread', 'threads', 'skills', 'settings', 'today', 'providers', 'control', 'briefing']) {
     bus.on(ev, (data) => core.devices.broadcast(ev, data));
   }
   const telemetry = setInterval(() => core.devices.broadcast('telemetry', telemetryNow(core)), 4000);
@@ -133,7 +136,9 @@ export function createGodEye(cfg = loadConfig()) {
     providers: core.providers.summary(),
     agents: Object.values(core.agents.data.agents),
     tools: availableTools(cfg).map((t) => ({ name: t.name, desc: t.desc })),
-    toolConfig: { shell: cfg.tools.shell.enabled, files: cfg.tools.files.enabled, http: cfg.tools.http.enabled },
+    toolConfig: { shell: cfg.tools.shell.enabled || cfg.control.full, files: cfg.tools.files.enabled, http: cfg.tools.http.enabled },
+    control: core.control.state(),
+    briefing: core.briefing.state(),
     missions: core.missions.list(),
     devices: core.devices.list(),
     approvals: core.approvals.list(),
@@ -393,6 +398,20 @@ export function createGodEye(cfg = loadConfig()) {
     json(res, 200, { defaultModel: cfg.defaultModel, voice: core.voice.status() });
   });
 
+  // ---------- full control and the morning briefing ----------
+  route('POST', '/api/control', async (req, res, body) => {
+    if (typeof body.full !== 'boolean') return json(res, 400, { error: 'full must be true or false' });
+    console.log(`[control] ${req.device.name} turned full control ${body.full ? 'on' : 'off'}`);
+    json(res, 200, core.control.set(body.full));
+  });
+  route('POST', '/api/briefing', async (req, res, body) => json(res, 200, core.briefing.update(body)));
+  route('POST', '/api/briefing/run', async (req, res) => json(res, 200, core.briefing.run()));
+  route('POST', '/api/briefing/say', async (req, res, body) => {
+    const text = String(body.text || '').trim() || 'Good morning. This is how your GodEye briefing will sound.';
+    core.briefing.say(text.slice(0, 2000));
+    json(res, 200, { ok: true });
+  });
+
   // ---------- voice ----------
   route('POST', '/api/voice/realtime/session', async (req, res, body) => json(res, 200, await core.voice.realtimeSession({ voice: body.voice })));
   route('POST', '/api/voice/tool', async (req, res, body) => json(res, 200, {
@@ -532,6 +551,7 @@ export function createGodEye(cfg = loadConfig()) {
     clearInterval(telemetry);
     core.missions.stop();
     core.skills.stop();
+    core.briefing.close();
     core.keepAwake.disable();
     for (const s of [core.agents, core.memory, core.devices.store, core.missions.store, core.threads.store, core.skills.store, core.settings]) s.flush();
     server.closeAllConnections?.();
