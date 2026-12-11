@@ -9,6 +9,7 @@ import { loadConfig } from '../server/config.js';
 import { createGodEye } from '../server/index.js';
 import { TOOLS } from '../server/tools.js';
 import { parseSkill } from '../server/skills.js';
+import { findCommand, forgetCommand } from '../server/providers.js';
 
 let core, base, cookie;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'godeye-layers-'));
@@ -218,4 +219,23 @@ test('the terminal is off by default and streams output when enabled', async () 
   assert.match(out, /AGENTS\.md/); // runs in the vault
   assert.deepEqual(ev.at(-1), { type: 'exit', code: 0 });
   core.cfg.tools.terminal.enabled = false;
+});
+
+test('engines are found in the installers\' folders even when PATH is older than the install', async () => {
+  const home = path.join(tmp, 'home'), bin = path.join(home, '.local', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  const exe = path.join(bin, 'fake-claude-xyz' + (process.platform === 'win32' ? '.exe' : ''));
+  fs.writeFileSync(exe, ''); fs.chmodSync(exe, 0o755);
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = home; process.env.USERPROFILE = home;
+  try {
+    forgetCommand('fake-claude-xyz');
+    assert.equal(findCommand('fake-claude-xyz'), exe);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    forgetCommand('fake-claude-xyz');
+  }
+  // Only Claude Code and Codex can be installed from the app, with fixed commands.
+  assert.equal((await call('/api/providers/fakecli/setup', { method: 'POST' })).status, 404);
+  assert.equal((await call('/api/providers/simulator/setup', { method: 'POST' })).status, 404);
 });
