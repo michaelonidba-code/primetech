@@ -18,6 +18,7 @@ before a video is rendered and every video before it is posted.** Rendering spen
 | **Default look: digital twin "Michael Oni"** | `9702a34fe90d4db28ae12fd3593c1d1d` | Portrait 720×1280, made for 9:16 |
 | Alternate look: digital twin "Michael Oni -- 1" | `2087fb93d5ee481a98dbf9ce7ae56abf` | Portrait |
 | Landscape twin "Michael Oni -- 3" | `43aa825eb33746839270c4414bd1f6f5` | 16:9 only; not for TikTok |
+| Look "Michael Oni – Garage Workwear" (photo) | `7a5fe2b5eddeabb78eb8e69799c3aa10` | Charcoal work jacket, garage set, smiling. Best for tools/garage products; render on Avatar 6 Pro |
 | **Default voice: clone "Michael Oni"** | `a9fc0f1f4705486092c3fa1ab659095a` | Paired with the default look |
 | Other voice clones | `3658bbcaf1cb45468a418b2c5d08ae72`, `b0117bae7a6c4772b4a261cc42a55b7f`, `51afc8dab35e4925b3ef4264bf829af5` | Use only if Michael asks |
 

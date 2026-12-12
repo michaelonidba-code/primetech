@@ -26,3 +26,4 @@
 | Version | Script | HeyGen video | Length | Status |
 |---|---|---|---|---|
 | v1 | Option A (problem / solution) | https://app.heygen.com/videos/626f41c064156ec8601822af368cadff | 20.6 s, 9:16, 1080p, captions | Rendered 2026-12-12, awaiting Michael's review |
+| v2 | Option A, new "Garage Workwear" look (`7a5fe2b5eddeabb78eb8e69799c3aa10`), Avatar 6 Pro, expressive motion prompt | https://app.heygen.com/videos/3bdb2dd1fc869bacec8ea666e9cea374 | 20.6 s, 9:16, 1080p, captions | Rendered 2026-12-12, awaiting Michael's review |
