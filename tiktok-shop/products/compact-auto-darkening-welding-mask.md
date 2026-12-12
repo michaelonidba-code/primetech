@@ -21,3 +21,8 @@
 ## Never say
 - "Better than any brand I've tried" (Michael hasn't tested it: fake testimonial)
 - Any eye-safety guarantee not printed on the listing
+
+## Videos
+| Version | Script | HeyGen video | Length | Status |
+|---|---|---|---|---|
+| v1 | Option A (problem / solution) | https://app.heygen.com/videos/626f41c064156ec8601822af368cadff | 20.6 s, 9:16, 1080p, captions | Rendered 2026-12-12, awaiting Michael's review |
