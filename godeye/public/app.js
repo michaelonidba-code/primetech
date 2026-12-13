@@ -297,12 +297,31 @@ $('#delete-chat').onclick = async () => {
   setThread(''); renderHistory(); renderThreads();
 };
 
+/** The https:// address for this page, if there is one: the trusted public address, or this computer's own HTTPS. */
+function secureUrl() {
+  if (window.isSecureContext) return '';
+  if (S.state?.publicUrl) return S.state.publicUrl.replace(/\/$/, '') + location.pathname;
+  if (S.state?.httpsLan?.length && location.protocol === 'http:') return `https://${location.host}${location.pathname}`;
+  return '';
+}
+/** Ask to reopen GodEye on its https:// address. Returns true if the page is leaving. */
+function offerSecure(why) {
+  const url = secureUrl();
+  if (!url) { toast(why, 'This needs HTTPS. Set up Tailscale Serve (README: HTTPS for your phone), then open GodEye on its https:// address.'); return false; }
+  const selfMade = !S.state.publicUrl;
+  if (!confirm(`${why} needs a secure (https://) connection.\n\nSwitch to ${url} now?` +
+    (selfMade ? '\n\nThe browser will warn that the certificate is not trusted, because GodEye made it itself. Tap "Advanced", then "Proceed". You only do this once.' : ''))) return false;
+  location.href = url;
+  return true;
+}
 function renderSecurity() {
   const box = $('#insecure');
   if (window.isSecureContext) return box.classList.add('hidden');
-  const url = S.state.publicUrl;
-  box.innerHTML = `⚠ This page is on plain HTTP, so the browser blocks push notifications, the microphone, screen wake lock and installing as an app.
-    ${url ? `Open the secure address instead: <a href="${esc(url)}">${esc(url)}</a>` : 'Set up HTTPS with Tailscale Serve (see the README), then pair this device again on the https:// address.'}`;
+  const url = secureUrl();
+  box.innerHTML = `⚠ This page is on plain HTTP, so the browser blocks the microphone, push notifications, screen wake lock and installing as an app.
+    ${url ? `<a class="btn small primary" href="${esc(url)}">Switch to secure address</a> <span class="dim">${esc(url)}</span>` +
+      (S.state.publicUrl ? '' : '<br><span class="dim">The browser warns once because GodEye made its own certificate: tap Advanced → Proceed. That turns on the microphone; for push notifications and installing as an app, set up Tailscale (README).</span>')
+      : 'Set up HTTPS with Tailscale Serve (see the README), then pair this device again on the https:// address.'}`;
   box.classList.remove('hidden');
 }
 
@@ -1202,7 +1221,7 @@ async function startLive() {
     if (!localStorage.liveHint) { localStorage.liveHint = '1'; toast('Live voice', 'Choose OpenAI Realtime, Whisper + Kokoro or VoiceStudio in Systems → Voice for hands-free talk. Using push-to-talk now.'); }
     return $('#mic').click();
   }
-  if (!navigator.mediaDevices?.getUserMedia) return toast('Live voice', 'The microphone needs HTTPS. Open GodEye through its https:// address (see README: HTTPS for your phone).');
+  if (!navigator.mediaDevices?.getUserMedia) return void offerSecure('Live voice');
   if (S.busy) return toast('Live voice', 'Wait for the current answer to finish.');
   stopWakeWord(); rec?.stop();
   LIVE.on = true; LIVE.turn = null;
@@ -1385,6 +1404,7 @@ async function startLocalLive() {
 $('#mic').onclick = () => {
   if (!SR) return toast('Voice', 'Speech recognition is not available in this browser. Try Chrome, Edge or Safari.');
   if (rec) { rec.stop(); return; }
+  if (!window.isSecureContext && secureUrl()) return void offerSecure('The microphone');
   unlockSpeech();
   if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
   stopWakeWord();

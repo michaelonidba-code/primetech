@@ -309,3 +309,30 @@ test('the morning briefing is on by default, can be changed, and reads the brief
   assert.ok(core.briefing.lastSpoken.text.length > 5);
   assert.doesNotMatch(core.briefing.lastSpoken.text, /[#*`]|https?:/);
 });
+
+// ---------- HTTPS on the home network ----------
+test('GodEye makes its own certificate and answers https:// and http:// on the same port', async () => {
+  const { makeCertificate } = await import('../server/tls.js');
+  const crypto = await import('node:crypto');
+  const c = makeCertificate({ names: ['localhost', 'my-pc'], ips: ['127.0.0.1', '192.168.1.20'] });
+  const x = new crypto.X509Certificate(c.cert);
+  assert.ok(x.verify(x.publicKey));
+  assert.match(x.subjectAltName, /DNS:my-pc/);
+  assert.match(x.subjectAltName, /IP Address:192\.168\.1\.20/);
+  assert.ok(x.checkIP('127.0.0.1'));
+
+  const st = await getJson('/api/state');
+  assert.ok(Array.isArray(st.httpsLan));
+  assert.ok(fs.existsSync(path.join(core.cfg.dataDir, 'tls', 'cert.pem')));
+  const port = core.server.address().port;
+  const https = await import('node:https');
+  const body = await new Promise((resolve, reject) => {
+    https.get({ host: '127.0.0.1', port, path: '/', ca: fs.readFileSync(path.join(core.cfg.dataDir, 'tls', 'cert.pem')) }, (res) => {
+      let d = ''; res.on('data', (x) => { d += x; }).on('end', () => resolve({ status: res.statusCode, d }));
+    }).on('error', reject);
+  });
+  assert.equal(body.status, 200);
+  assert.match(body.d, /GodEye/i);
+  // Plain http still works on the same port.
+  assert.equal((await call('/api/state')).status, 200);
+});

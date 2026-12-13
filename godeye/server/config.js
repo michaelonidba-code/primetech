@@ -7,6 +7,9 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const DEFAULTS = {
   host: '0.0.0.0',
   port: 7777,
+  // https: GodEye also answers https:// on the same port with a certificate it makes itself, so phones on your
+  // Wi-Fi can use the microphone (the browser warns once about the self-made certificate).
+  https: { enabled: true },
   dataDir: './data',
   workspace: './workspace',
   // The second brain: a Markdown folder (raw/, wiki/, outputs/, skills/). Point it at an Obsidian vault to share one.
