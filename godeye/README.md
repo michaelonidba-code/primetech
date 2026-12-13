@@ -122,7 +122,10 @@ npm start
 The terminal prints the URLs and your **access key**. Open the URL, paste the key, and name the device.
 
 * **No keys yet?** The built-in `simulator` provider lets you try every feature offline.
-  Or install [Ollama](https://ollama.com), run `ollama pull llama3.2`, and GodEye finds the model automatically.
+  Or use free local models with [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai). **Systems → Neural links** shows whether each one is
+  installed and running. **▶ Start** starts it on the GodEye computer, **auto** starts it whenever GodEye starts, and for Ollama
+  **Get a model** downloads one (e.g. `llama3.2`). GodEye finds the models automatically. Picking a stopped local engine
+  starts it first. LM Studio is started with its `lms` command, which comes with the app; download models in the LM Studio app.
 * **Claude without a key file:** if you have used `ant auth login`, the Anthropic SDK picks up that sign-in automatically.
 
 ### Connect your phone
@@ -310,6 +313,7 @@ npm test     # end-to-end tests against a live server, using the simulator (no k
 server/
   index.js      HTTP server, auth, routes, live event stream
   providers.js  streaming adapters: Anthropic SDK, OpenAI-compatible, Gemini, Ollama, Claude Code/Codex CLIs, simulator
+  local.js      Ollama / LM Studio: running or not, start, start with GodEye, download Ollama models
   agents.js     model-agnostic tool loop, council fusion, default agents
   tools.js      sandboxed tools (files, web, shell with approval, memory, delegation, notify)
   missions.js   persistent mission scheduler with review, retry and repeat

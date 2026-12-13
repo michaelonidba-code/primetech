@@ -74,10 +74,15 @@ export class Providers {
     return Object.entries(this.cfg.providers).map(([id, p]) => {
       const needsKey = ['anthropic', 'gemini'].includes(p.type) || (p.type === 'openai' && !p.local);
       const hasKey = !!this.key(p);
+      // Local servers (Ollama, LM Studio): "local" while running, "stopped" or "not-installed" otherwise.
+      const ls = this.localState?.get(id);
       return {
         id, type: p.type, baseUrl: p.baseUrl,
         status: p.type === 'mock' ? 'ready' : p.type === 'cli' ? (onPath(p.command) ? 'ready' : 'not-installed')
-          : needsKey && !hasKey ? 'no-key' : p.type === 'ollama' || p.local ? 'local' : 'ready',
+          : needsKey && !hasKey ? 'no-key'
+          : ls ? (ls.running ? 'local' : ls.installed ? 'stopped' : 'not-installed')
+          : p.type === 'ollama' || p.local ? 'local' : 'ready',
+        ...(ls ? { local: { kind: ls.kind, autoStart: ls.autoStart } } : {}),
         ...(p.type === 'cli' ? { command: p.command } : {}),
         keyEnv: p.apiKeyEnv, models: this.modelCache.get(id) || p.models || [],
       };
