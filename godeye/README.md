@@ -165,6 +165,15 @@ Added to the Home Screen, GodEye opens full screen with its own icon and launch 
 * Screen wake lock works on iOS 16.4+ in Safari, and in Home Screen apps from iOS 18.4.
 * There is no App Store app, and an iPhone cannot run the GodEye server itself: it connects to GodEye running on your computer (or an Android phone).
 
+### Live voice on your phone over Wi-Fi (no setup)
+
+Browsers only let a page use the microphone over **https://**. GodEye answers both `http://` and `https://` on
+port 7777, with a certificate it makes for your computer's addresses (kept in `data/tls`). On the phone, open
+`https://<computer's IP>:7777`. If you're on the `http://` address, tap **Switch to secure address**, or tap **Tap to talk**, which offers the switch.
+Chrome warns once that the connection is not private, because the certificate is self-made: tap **Advanced → Proceed**.
+After that, live voice and the microphone work, and you stay signed in. Push notifications and installing as an app
+need a trusted certificate, so for those use Tailscale (next section). To turn this off, set `"https": { "enabled": false }`.
+
 ### HTTPS for your phone (recommended)
 
 Browsers only allow push notifications, the microphone, keeping the screen on and installing as an app on

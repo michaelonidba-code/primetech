@@ -1,5 +1,6 @@
 // GodEye: personal AI command center. Zero-build Node server: API + live event stream + web app.
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -22,6 +23,7 @@ import { Router } from './router.js';
 import { Voice, REALTIME_VOICES } from './voice.js';
 import { Today, activity } from './today.js';
 import { Control, Briefing } from './control.js';
+import { loadCertificate, dualServer, lanIps } from './tls.js';
 
 export function createGodEye(cfg = loadConfig()) {
   const bus = new EventEmitter();
@@ -146,6 +148,7 @@ export function createGodEye(cfg = loadConfig()) {
     memory: Object.keys(core.memory.data.facts).length,
     telemetry: telemetryNow(core),
     lanUrls: lanUrls(cfg.port),
+    httpsLan: core.https ? lanUrls(cfg.port, 'https') : [],
     publicUrl: cfg.publicUrl,
     threads: core.threads.list(),
     pushKey: core.vapid.publicKey,
@@ -305,7 +308,7 @@ export function createGodEye(cfg = loadConfig()) {
   });
 
   route('POST', '/api/pairing-code', async (req, res) => json(res, 200, {
-    ...core.devices.newPairCode(), urls: [...(cfg.publicUrl ? [cfg.publicUrl.replace(/\/$/, '')] : []), ...lanUrls(cfg.port)],
+    ...core.devices.newPairCode(), urls: [...(cfg.publicUrl ? [cfg.publicUrl.replace(/\/$/, '')] : []), ...(core.https ? lanUrls(cfg.port, 'https') : []), ...lanUrls(cfg.port)],
   }));
   route('POST', '/api/heartbeat', async (req, res, body) => {
     if (req.device.id !== 'owner') core.devices.heartbeat(req.device, body);
@@ -523,7 +526,7 @@ export function createGodEye(cfg = loadConfig()) {
     fs.createReadStream(file).pipe(res);
   }
 
-  const server = http.createServer(async (req, res) => {
+  const handler = async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (!url.pathname.startsWith('/api/')) return serveStatic(req, res, url.pathname);
     const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
@@ -543,7 +546,15 @@ export function createGodEye(cfg = loadConfig()) {
       if (!res.headersSent) json(res, e.status || 500, { error: e.message });
       else res.end();
     }
-  });
+  };
+  const plain = http.createServer(handler);
+  let secure = null;
+  if (cfg.https?.enabled !== false) {
+    try { secure = https.createServer(loadCertificate(cfg.dataDir), handler); }
+    catch (e) { console.error(`HTTPS is off: ${e.message}`); }
+  }
+  core.https = !!secure;
+  const server = secure ? dualServer(plain, secure) : plain;
 
   core.server = server;
   core.ownerToken = () => secrets.data.ownerToken;
@@ -570,12 +581,8 @@ function telemetryNow(core) {
   };
 }
 
-function lanUrls(port) {
-  let ifaces = {};
-  try { ifaces = os.networkInterfaces(); } catch { /* Android/Termux may refuse this; fall back to none */ }
-  return Object.values(ifaces).flat()
-    .filter((i) => i && i.family === 'IPv4' && !i.internal)
-    .map((i) => `http://${i.address}:${port}`);
+function lanUrls(port, scheme = 'http') {
+  return lanIps().map((ip) => `${scheme}://${ip}:${port}`);
 }
 
 // ---------- CLI entry ----------
@@ -584,7 +591,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const core = createGodEye();
   const { cfg } = core;
   core.server.listen(cfg.port, cfg.host, () => {
-    const urls = [`http://localhost:${cfg.port}`, ...lanUrls(cfg.port)];
+    const urls = [`http://localhost:${cfg.port}`, ...lanUrls(cfg.port), ...(core.https ? lanUrls(cfg.port, 'https').map((u) => `${u}  (HTTPS for phones on your Wi-Fi: microphone works; accept the browser warning once)`) : [])];
     console.log(`
    ██████╗  ██████╗ ██████╗ ███████╗██╗   ██╗███████╗
   ██╔════╝ ██╔═══██╗██╔══██╗██╔════╝╚██╗ ██╔╝██╔════╝
