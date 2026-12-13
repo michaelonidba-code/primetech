@@ -336,3 +336,70 @@ test('GodEye makes its own certificate and answers https:// and http:// on the s
   // Plain http still works on the same port.
   assert.equal((await call('/api/state')).status, 200);
 });
+
+// ---------- local model servers (Ollama, LM Studio) ----------
+test('local model servers: shown as not installed, started with one click, and Ollama models downloaded', async () => {
+  const net = await import('node:net');
+  const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
+  const port = await freePort();
+  const ollama = core.cfg.providers.ollama;
+  const saved = { base: ollama.baseUrl, PATH: process.env.PATH };
+  ollama.baseUrl = `http://127.0.0.1:${port}`;
+  // A stand-in for the ollama command: "ollama serve" answers the three API calls GodEye uses.
+  const bin = path.join(tmp, 'local-bin'), pidFile = path.join(tmp, 'fake-ollama.pid');
+  fs.mkdirSync(bin, { recursive: true });
+  const fake = path.join(bin, 'ollama');
+  fs.writeFileSync(fake, `#!/usr/bin/env node
+if (process.argv[2] !== 'serve') process.exit(1);
+require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+const [h, p] = process.env.OLLAMA_HOST.split(':');
+const models = [];
+require('http').createServer((q, r) => {
+  if (q.url === '/api/version') return r.end('{"version":"0.0-test"}');
+  if (q.url === '/api/tags') return r.end(JSON.stringify({ models }));
+  if (q.url === '/api/pull') { let b = ''; q.on('data', (d) => b += d).on('end', () => { const m = JSON.parse(b).model; models.push({ name: m });
+    r.write('{"status":"pulling manifest"}\\n'); r.write('{"status":"downloading","total":100,"completed":50}\\n'); r.end('{"status":"success"}\\n'); }); return; }
+  r.statusCode = 404; r.end();
+}).listen(+p, h);
+setTimeout(() => process.exit(0), 30000);
+`);
+  fs.chmodSync(fake, 0o755);
+  try {
+    // Not installed and not running.
+    process.env.PATH = '/nonexistent';
+    forgetCommand('ollama');
+    await core.local.refresh();
+    let st = (await getJson('/api/state')).providers.find((p) => p.id === 'ollama');
+    if (!core.local.state.get('ollama').exe) {
+      assert.equal(st.status, 'not-installed');
+      const r = await call('/api/providers/ollama/start', { method: 'POST' });
+      assert.equal(r.status, 400);
+      assert.match((await r.json()).error, /not installed/);
+    }
+    // Installed but stopped, then started with one click.
+    process.env.PATH = `${bin}${path.delimiter}${saved.PATH}`;
+    forgetCommand('ollama');
+    await core.local.refresh();
+    st = (await getJson('/api/state')).providers.find((p) => p.id === 'ollama');
+    assert.equal(st.status, 'stopped');
+    assert.equal(st.local.kind, 'ollama');
+    const started = await getJson('/api/providers/ollama/start', { method: 'POST' });
+    assert.equal(started.providers.find((p) => p.id === 'ollama').status, 'local');
+    // Download a model; it then appears in the model list.
+    assert.equal((await call('/api/providers/ollama/pull', { method: 'POST', body: { model: 'bad name!' } })).status, 200);
+    const ev = await events('/api/providers/ollama/pull', { model: 'llama3.2' });
+    assert.ok(ev.some((e) => e.type === 'out' && /downloading 50%/.test(e.text)));
+    assert.deepEqual(ev.at(-1), { type: 'exit', code: 0 });
+    assert.ok((await getJson('/api/state')).providers.find((p) => p.id === 'ollama').models.includes('llama3.2'));
+    // Start with GodEye.
+    await getJson('/api/providers/ollama/autostart', { method: 'POST', body: { on: true } });
+    assert.equal(core.settings.data.localAutoStart.ollama, true);
+    assert.equal((await call('/api/providers/simulator/start', { method: 'POST' })).status, 404);
+    assert.equal((await call('/api/providers/simulator/autostart', { method: 'POST', body: { on: true } })).status, 404);
+  } finally {
+    process.env.PATH = saved.PATH;
+    forgetCommand('ollama');
+    ollama.baseUrl = saved.base;
+    try { process.kill(Number(fs.readFileSync(pidFile, 'utf8'))); } catch {}
+  }
+});

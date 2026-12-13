@@ -480,3 +480,8 @@ dialog.wide { width: min(760px, 96vw); }
 #briefing-panel .row { gap: 12px; flex-wrap: wrap; margin: 6px 0; }
 #briefing-panel input[type=time] { min-width: 110px; }
 .warn { color: var(--amber); }
+
+/* Local model servers */
+.dot.stopped { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+.auto-start { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 4px; margin: 0 6px; white-space: nowrap; font-size: 11px; }
+#providers .item a.btn { text-decoration: none; }

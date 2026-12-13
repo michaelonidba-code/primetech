@@ -143,7 +143,7 @@ function renderAll() {
 
 function renderPills() {
   const st = S.state;
-  const live = st.providers.filter((p) => !['no-key', 'not-installed'].includes(p.status) && p.type !== 'mock').length;
+  const live = st.providers.filter((p) => !OFF.includes(p.status) && p.type !== 'mock').length;
   const set = (id, text, cls) => { const el = $(id); el.textContent = text; el.className = 'pill ' + (cls || ''); };
   set('#pill-links', `LINKS ${live}/${st.providers.length - 1}`, live ? 'ok' : 'warn');
   const online = st.devices.filter((d) => d.online).length;
@@ -159,13 +159,24 @@ function renderPills() {
   renderActivity();
 }
 
+const LOCAL_KINDS = {
+  ollama: { name: 'Ollama', download: 'https://ollama.com/download' },
+  lmstudio: { name: 'LM Studio', download: 'https://lmstudio.ai/download' },
+};
+const OFF = ['no-key', 'not-installed', 'stopped'];
 function renderProviders() {
   $('#providers').innerHTML = S.state.providers.map((p) => {
     const models = S.models[p.id] || p.models;
-    const status = p.status === 'no-key' ? `needs ${p.keyEnv}` : p.status === 'not-installed' ? `install the "${p.command}" command`
+    const lk = p.local && LOCAL_KINDS[p.local.kind];
+    const status = p.status === 'no-key' ? `needs ${p.keyEnv}` : p.status === 'not-installed' ? (lk ? 'not installed' : `install the "${p.command}" command`)
+      : p.status === 'stopped' ? 'not running'
       : `${models.length} model${models.length === 1 ? '' : 's'}`;
+    const localBtns = lk ? (p.status === 'not-installed' ? `<a class="btn small primary" href="${lk.download}" target="_blank" rel="noopener" title="Download ${lk.name} for the GodEye computer">Get it</a>`
+      : p.status === 'stopped' ? `<button class="btn small primary" data-start="${esc(p.id)}" title="Start ${lk.name} on the GodEye computer">▶ Start</button>`
+      : p.local.kind === 'ollama' ? `<button class="btn small ${models.length ? '' : 'primary'}" data-pull="${esc(p.id)}" title="Download a model">⤓ ${models.length ? 'Add model' : 'Get a model'}</button>` : '')
+      + (p.status !== 'not-installed' ? `<label class="mini auto-start" title="Start ${lk.name} whenever GodEye starts"><input type="checkbox" data-autostart="${esc(p.id)}" ${p.local.autoStart ? 'checked' : ''}> auto</label>` : '') : '';
     return `<li class="item"><span class="dot ${p.status}"></span><div class="grow"><div class="t">${esc(p.id)}</div>
-      <div class="s">${esc(p.type)} · ${esc(status)}</div></div>${p.type === 'cli' && ['claude', 'codex'].includes(p.command)
+      <div class="s">${esc(p.type)} · ${esc(status)}</div></div>${localBtns}${p.type === 'cli' && ['claude', 'codex'].includes(p.command)
         ? `<button class="btn small ${p.status === 'not-installed' ? 'primary' : ''}" data-setup="${esc(p.id)}" title="${p.status === 'not-installed' ? 'Install it on the GodEye computer' : 'Update to the newest version'}">${p.status === 'not-installed' ? 'Install' : 'Update'}</button>` : ''}
       <span class="badge">${esc(p.status)}</span></li>`;
   }).join('');
@@ -185,7 +196,7 @@ function modelOptions(selected, { blank, auto } = {}) {
   let html = blank ? `<option value="">${esc(blank)}</option>` : '';
   if (auto) html += `<option value="auto" ${selected === 'auto' ? 'selected' : ''}>auto · router picks</option>`;
   for (const [pid, ms] of Object.entries(groups)) {
-    const off = ms[0].status === 'no-key' ? ' (no key)' : ms[0].status === 'not-installed' ? ' (not installed)' : '';
+    const off = ms[0].status === 'no-key' ? ' (no key)' : ms[0].status === 'not-installed' ? ' (not installed)' : ms[0].status === 'stopped' ? ' (not running)' : '';
     html += `<optgroup label="${esc(pid + off)}">` + ms.map((m) =>
       `<option value="${esc(m.ref)}" ${m.ref === selected ? 'selected' : ''}>${esc(m.model)}</option>`).join('') + '</optgroup>';
   }
@@ -202,7 +213,7 @@ function renderSelects() {
   $('#m-agent').innerHTML = agentOpts;
   $('#m-model').innerHTML = modelOptions('', { blank: 'Agent default model', auto: true });
   $('#a-model').innerHTML = modelOptions('', { blank: `Default (${S.state.defaultModel})` });
-  $('#council-picker').innerHTML = allModels().filter((m) => !['no-key', 'not-installed'].includes(m.status)).map((m) =>
+  $('#council-picker').innerHTML = allModels().filter((m) => !OFF.includes(m.status)).map((m) =>
     `<button type="button" class="chip ${S.council.includes(m.ref) ? 'on' : ''}" data-ref="${esc(m.ref)}">${esc(m.ref)}</button>`).join('')
     || '<span class="dim small">Connect at least two models to convene a council.</span>';
 }
@@ -775,14 +786,14 @@ function renderEngine() {
   const prov = Object.fromEntries(S.state.providers.map((p) => [p.id, p]));
   $('#engine-quick').innerHTML = ENGINES.filter(([ref]) => ref === 'auto' || prov[ref.split(':')[0]]).map(([ref, label]) => {
     const p = prov[ref.split(':')[0]];
-    const off = p && ['no-key', 'not-installed'].includes(p.status);
+    const off = p && OFF.includes(p.status);
     return `<button type="button" class="chip ${cur === ref ? 'on' : ''}" data-engine="${esc(ref)}" ${off ? `title="${esc(p.status === 'no-key' ? `Needs ${p.keyEnv}` : `Install the ${p.command} command on the GodEye computer`)}"` : ''}>${esc(label)}${off ? ' ·' : ''}</button>`;
   }).join('');
   const label = cur === 'auto' ? 'Auto' : (ENGINES.find(([ref]) => ref === cur)?.[1] || cur.split(':').pop());
   $('#core-mode').textContent = `GodEye core · ${label} mode`;
   $('#engine-seg').innerHTML = ENGINES.filter(([ref]) => ref === 'auto' || prov[ref.split(':')[0]]).map(([ref, l]) => {
     const p = prov[ref.split(':')[0]];
-    const off = p && ['no-key', 'not-installed'].includes(p.status);
+    const off = p && OFF.includes(p.status);
     return `<button type="button" class="${cur === ref ? 'on' : ''} ${off ? 'off' : ''}" data-engine="${esc(ref)}" title="${esc(off ? (p.status === 'no-key' ? `Needs ${p.keyEnv}` : `Install the ${p.command} command on the GodEye computer`) : `Use ${l} for everything`)}">${esc(l)}</button>`;
   }).join('');
   if (!ENGINES.some(([ref]) => ref === cur)) $('#engine-seg').insertAdjacentHTML('beforeend', `<button type="button" class="on" data-engine="${esc(cur)}">${esc(label)}</button>`);
@@ -798,6 +809,7 @@ $('#engine-quick').onclick = $('#engine-seg').onclick = (e) => {
   const b = e.target.closest('[data-engine]');
   if (!b || b.classList.contains('on')) return;
   const p = S.state.providers.find((x) => x.id === b.dataset.engine.split(':')[0]);
+  if (p?.status === 'stopped') return startLocal(p.id).then((ok) => ok && setEngine(b.dataset.engine));
   if (p?.status === 'not-installed') {
     showPanel('#links-panel');
     return toast(`${b.textContent.replace(' ·', '')} is not installed`, 'Tap Install next to it in Neural links. It installs on the GodEye computer.');
@@ -841,6 +853,59 @@ $('#providers').addEventListener('click', async (e) => {
     } else write(`\n${name} did not finish${result ? ` (exit ${result.code})` : ''}. See the lines above.\n`, 'err');
   } catch (err) { write(`${err.message}\n`, 'err'); }
   finally { setupBusy = false; renderProviders(); }
+});
+// Local model servers: start, start with GodEye, download Ollama models.
+async function startLocal(id) {
+  const p = S.state.providers.find((x) => x.id === id);
+  const name = LOCAL_KINDS[p?.local?.kind]?.name || id;
+  const b = $(`[data-start="${CSS.escape(id)}"]`); if (b) { b.disabled = true; b.textContent = 'Starting…'; }
+  toast(name, 'Starting on the GodEye computer…');
+  try {
+    const r = await api(`/api/providers/${encodeURIComponent(id)}/start`, { method: 'POST' });
+    S.state.providers = r.providers; renderProviders(); renderEngine?.(); renderPills();
+    toast(name, 'Running.');
+    return true;
+  } catch (err) { toast(name, err.message); renderProviders(); return false; }
+}
+async function pullModel(id) {
+  const model = prompt('Ollama model to download (see ollama.com/library):', 'llama3.2');
+  if (!model || setupBusy) return;
+  setupBusy = true;
+  const out = $('#setup-out'); out.textContent = `Downloading ${model}…\n`; out.classList.remove('hidden');
+  let last = null;
+  try {
+    const r = await fetch(`/api/providers/${encodeURIComponent(id)}/pull`, { method: 'POST', credentials: 'same-origin', headers: { 'x-nexus': '1', 'content-type': 'application/json' }, body: JSON.stringify({ model }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        if (!line) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === 'out') {
+          // Progress lines replace each other; other lines are kept.
+          const t = ev.text;
+          if (last && /\d+%$/.test(last.textContent.trim()) && t.split(' ')[0] === last.textContent.split(' ')[0]) last.textContent = t;
+          else { last = document.createElement('span'); if (ev.stream === 'stderr') last.className = 'err'; last.textContent = t; out.append(last); }
+          out.scrollTop = out.scrollHeight;
+        } else if (ev.type === 'exit') toast('Ollama', ev.code ? `${model} did not download. See Neural links.` : `${model} is ready. Pick it in the Engine list.`);
+      }
+    }
+  } catch (err) { out.append(err.message + '\n'); }
+  finally { setupBusy = false; }
+}
+$('#providers').addEventListener('click', (e) => {
+  const s = e.target.closest('[data-start]'); if (s) return startLocal(s.dataset.start);
+  const p = e.target.closest('[data-pull]'); if (p) return pullModel(p.dataset.pull);
+});
+$('#providers').addEventListener('change', async (e) => {
+  const c = e.target.closest('[data-autostart]'); if (!c) return;
+  try { S.state.providers = (await api(`/api/providers/${encodeURIComponent(c.dataset.autostart)}/autostart`, { method: 'POST', body: { on: c.checked } })).providers; renderProviders(); }
+  catch (err) { c.checked = !c.checked; toast('Auto start', err.message); }
 });
 function showPanel(id) { goView('ops'); requestAnimationFrame(() => $(id).scrollIntoView({ behavior: 'smooth', block: 'start' })); }
 $('#pill-engine').onclick = () => showPanel('#engine-panel');

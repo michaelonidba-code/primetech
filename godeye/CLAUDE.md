@@ -11,6 +11,7 @@ When someone opens this folder in Claude Code and asks to set up GodEye, walk th
    `config/godeye.example.json` to `config/godeye.json`, then `npm start`. The access key is printed at start.
 2. **Connect a model.** Ask which providers they use and have them set the API key as an environment variable
    (names in README, "Where to get API keys"). Never ask them to paste a key into the chat.
+   For free local models: Ollama or LM Studio, started from Systems → Neural links (▶ Start, auto, Get a model).
 3. **Second brain.** Ask whether they already use Obsidian. If so, set `vault.path` in `config/godeye.json`
    to their vault. Then help them fill in the "About me" section of `vault/AGENTS.md`: their work, goals and tone.
 4. **Skills.** Ask them to describe a normal working day. Turn each repeatable task into a skill folder
@@ -29,6 +30,6 @@ When someone opens this folder in Claude Code and asks to set up GodEye, walk th
 
 ## Layout
 
-- `server/` back end: `index.js` routes, `skills.js`, `vault.js`, `today.js` (TODAY.md + week activity), `control.js` (full control, morning briefing), `tls.js` (self-made certificate, http + https on one port), `router.js`, `voice.js`, `providers.js`, `agents.js`, `tools.js`, `missions.js`.
+- `server/` back end: `index.js` routes, `skills.js`, `vault.js`, `today.js` (TODAY.md + week activity), `control.js` (full control, morning briefing), `tls.js` (self-made certificate, http + https on one port), `local.js` (Ollama / LM Studio start and model download), `router.js`, `voice.js`, `providers.js`, `agents.js`, `tools.js`, `missions.js`.
 - `public/` web app: `index.html`, `app.js`, `style.css`.
 - `vault/`, `data/`, `workspace/` are user data and are git-ignored.

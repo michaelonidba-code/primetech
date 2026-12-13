@@ -24,6 +24,7 @@ import { Voice, REALTIME_VOICES } from './voice.js';
 import { Today, activity } from './today.js';
 import { Control, Briefing } from './control.js';
 import { loadCertificate, dualServer, lanIps } from './tls.js';
+import { LocalModels } from './local.js';
 
 export function createGodEye(cfg = loadConfig()) {
   const bus = new EventEmitter();
@@ -68,6 +69,8 @@ export function createGodEye(cfg = loadConfig()) {
   core.today = new Today(core);
   core.control = new Control(core);
   core.briefing = new Briefing(core);
+  core.local = new LocalModels(core);
+  core.local.boot();
   core.keepAwake = new KeepAwake((s) => bus.emit('keepawake', s));
   if (cfg.keepAwake.onStart) core.keepAwake.enable();
 
@@ -472,6 +475,30 @@ export function createGodEye(cfg = loadConfig()) {
 
   // ---------- install or update a coding-agent engine (Claude Code, Codex) on this computer ----------
   // Fixed commands only: the official installers, or the tool's own update. Output streams back like the terminal.
+  // Local model servers (Ollama, LM Studio): start, start with GodEye, download Ollama models.
+  route('POST', '/api/providers/:id/start', async (req, res) => {
+    await core.local.start(req.params.id);
+    json(res, 200, { providers: core.providers.summary() });
+  });
+  route('POST', '/api/providers/:id/autostart', async (req, res, body) => {
+    core.local.setAutoStart(req.params.id, body.on === true);
+    json(res, 200, { providers: core.providers.summary() });
+  });
+  route('POST', '/api/providers/:id/pull', async (req, res, body) => {
+    const model = String(body.model || '').trim();
+    const ac = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+    res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+    const send = (e) => { if (!res.writableEnded) res.write(JSON.stringify(e) + '\n'); };
+    try {
+      await core.local.pull(req.params.id, model, (text) => send({ type: 'out', text }), ac.signal);
+      send({ type: 'exit', code: 0 });
+    } catch (e) {
+      send({ type: 'out', text: e.message + '\n', stream: 'stderr' });
+      send({ type: 'exit', code: 1 });
+    }
+    res.end();
+  });
   route('POST', '/api/providers/:id/setup', async (req, res) => {
     const p = cfg.providers[req.params.id];
     if (p?.type !== 'cli' || !['claude', 'codex'].includes(p.command)) return json(res, 404, { error: 'Only Claude Code and Codex can be installed from here.' });
@@ -563,6 +590,7 @@ export function createGodEye(cfg = loadConfig()) {
     core.missions.stop();
     core.skills.stop();
     core.briefing.close();
+    core.local.close();
     core.keepAwake.disable();
     for (const s of [core.agents, core.memory, core.devices.store, core.missions.store, core.threads.store, core.skills.store, core.settings]) s.flush();
     server.closeAllConnections?.();
