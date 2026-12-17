@@ -119,9 +119,12 @@ export class Skills {
       if (!fs.existsSync(file)) continue;
       const { meta, body } = parseSkill(fs.readFileSync(file, 'utf8'));
       const sched = this.store.data.schedules[d.name];
+      const from = claudeSource(path.join(this.dir, d.name));
       out.push({
         id: d.name, name: meta.name || d.name, description: meta.description || '', body,
-        claude: fs.existsSync(path.join(this.dir, d.name, '.from-claude.json')),
+        claude: from !== null,
+        // An agent of your own from Claude (its own plugin or an export), as opposed to one skill of a larger plugin.
+        persona: from !== null && isOwnPlugin(from) && /\b(agent|agents|scout|team)\b/i.test(meta.description || ''),
         files: fs.readdirSync(path.join(this.dir, d.name)).some((f) => f !== 'SKILL.md' && !f.startsWith('.')),
         agent: meta.agent || '', model: meta.model || '', input: meta.input || '',
         schedule: sched !== undefined ? sched : HHMM.test(meta.schedule || '') ? meta.schedule : '',
@@ -131,6 +134,40 @@ export class Skills {
   }
 
   get(sid) { return this.load().find((s) => s.id === sid); }
+
+  /**
+   * "Every morning": run the chosen skills one after another each morning, `gap` minutes apart from `start`,
+   * so they are done before the spoken briefing. Skills dropped from the list lose their morning time.
+   */
+  setMorning(ids, start = '07:00', gap = 10) {
+    if (!HHMM.test(start)) throw Object.assign(new Error('Start must be HH:MM (24-hour)'), { status: 400 });
+    gap = Math.min(120, Math.max(1, Number(gap) || 10));
+    const known = new Set(this.load().map((s) => s.id));
+    const list = [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter((x) => known.has(x)).slice(0, 48);
+    const prev = this.store.data.morning?.ids || [];
+    for (const sid of prev) if (!list.includes(sid)) this.store.data.schedules[sid] = '';
+    const [h, m] = start.split(':').map(Number);
+    list.forEach((sid, i) => {
+      const t = Math.min(h * 60 + m + i * gap, 23 * 60 + 59);
+      const time = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+      this.store.data.schedules[sid] = time;
+      this.store.data.lastScheduled[sid] = hhmm() >= time ? day() : '';
+    });
+    this.store.data.morning = { ids: list, start, gap };
+    this.store.save();
+    this.emit();
+    return this.morning();
+  }
+
+  morning() { return this.store.data.morning || { ids: [], start: '07:00', gap: 10 }; }
+
+  /** Today's finished scheduled runs, for the spoken briefing. */
+  todaysReports() {
+    const today = day();
+    const seen = new Set();
+    return this.store.data.runs.filter((r) => r.trigger === 'schedule' && r.status === 'done' && r.file &&
+      day(new Date(r.finishedAt)) === today && !seen.has(r.skill) && seen.add(r.skill));
+  }
 
   list() {
     return this.load().map(({ body, ...s }) => {
@@ -206,6 +243,10 @@ export class Skills {
       if (!skill) throw new Error('The skill was removed');
       const task = `SKILL RUN: "${skill.name}"\n\n${skill.body}` +
         (skill.files ? `\n\nThis skill's folder is vault/skills/${skill.id}/: read its references and scripts from there with read_file and list_files when the steps name them.` : '') +
+        (r.trigger === 'schedule' ? `\n\n## This is your scheduled morning run\nDo the daily part of this job: find what is new since your last report ` +
+          `(earlier reports are in vault/outputs/skills/${skill.id}/), move the work forward and prepare what you can. Nobody is watching, so ` +
+          'do not send, post, publish, apply, submit, buy, sign or delete anything. List each step like that under "## Needs your OK", ' +
+          'ready for me to approve. Start the deliverable with a 2-line summary.' : '') +
         (r.input ? `\n\n## Input\n${r.input}` : '') +
         `\n\nToday is ${new Date().toDateString()}. Work on your own; nobody is watching this run, so do not ask questions. ` +
         'End with the finished deliverable in Markdown: it is saved to the vault as the output of this run.';
@@ -292,6 +333,17 @@ export class Skills {
   emit() { this.core.bus.emit('skills', { skills: this.list(), runs: this.runs() }); }
 
   stop() { clearInterval(this.timer); for (const ac of this.active.values()) ac.abort(); }
+}
+
+/** Where an imported skill came from, or null for a skill of your own. */
+function claudeSource(dir) {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, '.from-claude.json'), 'utf8')).source || ''; } catch { return null; }
+}
+/** .../<plugin>/skills/<skill> with the same name (a plugin of one skill), or a .zip you exported. */
+function isOwnPlugin(src) {
+  if (/\.(zip|skill):/i.test(src)) return true;
+  const parts = src.split(/[\\/]/);
+  return parts.length >= 3 && parts.at(-2) === 'skills' && parts.at(-3).replace(/~g\d+$/, '') === parts.at(-1);
 }
 
 function hhmm(d = new Date()) { return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }

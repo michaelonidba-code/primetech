@@ -161,6 +161,7 @@ export function createGodEye(cfg = loadConfig()) {
     pushEnabled: !!core.devices.store.data.devices[req.device.id]?.push,
     skills: core.skills.list(),
     claudeSkills: core.claudeSkills.status(),
+    morning: core.skills.morning(),
     skillRuns: core.skills.runs(),
     vault: core.vault.stats(),
     router: { small: cfg.router.small, big: cfg.router.big, smallNow: core.router.pick(2), bigNow: core.router.pick(3) },
@@ -343,6 +344,8 @@ export function createGodEye(cfg = loadConfig()) {
   route('GET', '/api/skills/claude', async (req, res) => json(res, 200, core.claudeSkills.status()));
   route('POST', '/api/skills/claude/sync', async (req, res) => json(res, 200, { ...(await core.claudeSkills.sync()), skills: core.skills.list() }));
   route('POST', '/api/skills/claude/auto', async (req, res, body) => json(res, 200, core.claudeSkills.setSync(body.on)));
+  route('GET', '/api/skills/morning', async (req, res) => json(res, 200, core.skills.morning()));
+  route('POST', '/api/skills/morning', async (req, res, body) => json(res, 200, { morning: core.skills.setMorning(body.ids, String(body.start || '07:00'), body.gap), skills: core.skills.list() }));
   route('POST', '/api/skills/import', async (req, res, body) => json(res, 200, { ...core.claudeSkills.importArchive(body.data, String(body.name || 'upload.zip').slice(0, 80)), skills: core.skills.list() }));
   route('POST', '/api/skills/generate', async (req, res, body) => json(res, 200, { created: await core.skills.generate(body.text, body.model) }));
   route('POST', '/api/skills', async (req, res, body) => {

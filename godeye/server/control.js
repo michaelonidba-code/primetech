@@ -187,7 +187,10 @@ export class Briefing {
   run() {
     const b = this.cfg;
     if (!this.core.skills.get(b.skill)) throw Object.assign(new Error(`The "${b.skill}" skill is missing. Choose another in Systems → Voice.`), { status: 400 });
-    return this.core.skills.run(b.skill, { input: BRIEFING_INPUT, trigger: 'briefing' });
+    const reports = this.core.skills.todaysReports().filter((r) => r.skill !== b.skill);
+    const extra = reports.length ? '\n\nMy agents ran this morning. Read their reports and give each one a line in the spoken summary ' +
+      `(what they found and anything that needs my OK): ${reports.map((r) => `vault/${r.file} (${r.name})`).join(', ')}.` : '';
+    return this.core.skills.run(b.skill, { input: BRIEFING_INPUT + extra, trigger: 'briefing' });
   }
 
   /** Called by the skills runner when a run ends. */

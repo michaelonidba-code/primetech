@@ -491,3 +491,7 @@ dialog.wide { width: min(760px, 96vw); }
 .skill .from-claude { color: #d9a27a; }
 #skills.skill-grid { max-height: 560px; overflow-y: auto; }
 #skill-filter { min-width: 140px; flex: 0 1 200px; }
+.morning-list { max-height: 50vh; overflow-y: auto; display: grid; gap: 6px; }
+.morning-list label { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: start; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.03); cursor: pointer; }
+.morning-list label .dim { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.morning-list label.hidden { display: none; }
