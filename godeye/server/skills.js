@@ -339,10 +339,11 @@ export class Skills {
 function claudeSource(dir) {
   try { return JSON.parse(fs.readFileSync(path.join(dir, '.from-claude.json'), 'utf8')).source || ''; } catch { return null; }
 }
-/** .../<plugin>/skills/<skill> with the same name (a plugin of one skill), or a .zip you exported. */
+/** .../<plugin>/skills/<skill> with the same name (a plugin of one skill), .claude/skills/<skill>, or a .zip you exported. */
 function isOwnPlugin(src) {
   if (/\.(zip|skill):/i.test(src)) return true;
   const parts = src.split(/[\\/]/);
+  if (parts.length >= 3 && parts.at(-2) === 'skills' && parts.at(-3) === '.claude') return true; // a .claude/skills folder of your own
   return parts.length >= 3 && parts.at(-2) === 'skills' && parts.at(-3).replace(/~g\d+$/, '') === parts.at(-1);
 }
 

@@ -478,12 +478,14 @@ test('agents can run every morning, one after another, and the briefing sums up 
   const put = (rel, text) => { const p = path.join(claude, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
   put('plugins/synced/o/scouter/skills/scouter/SKILL.md', '---\nname: scouter\ndescription: My property scout agent.\n---\n\nFind places.\n');
   put('plugins/synced/o/bundle/skills/helper/SKILL.md', '---\nname: helper\ndescription: The ads agent of a big plugin.\n---\n\nHelp.\n');
-  core.cfg.skills.claudeRoots = [path.join(claude, 'plugins')];
+  put('repo/.claude/skills/social-crew/SKILL.md', '---\nname: social-crew\ndescription: My social media team of agents.\n---\n\nPlan posts.\n');
+  core.cfg.skills.claudeRoots = [path.join(claude, 'plugins'), path.join(claude, 'repo/.claude/skills')];
   await getJson('/api/skills/claude/sync', { method: 'POST' });
   core.cfg.skills.claudeRoots = [];
   let skills = (await getJson('/api/skills')).skills;
   assert.equal(skills.find((s) => s.id === 'scouter').persona, true, 'an agent of your own is suggested');
   assert.equal(skills.find((s) => s.id === 'helper').persona, false, 'one skill of a larger plugin is not');
+  assert.equal(skills.find((s) => s.id === 'social-crew').persona, true, 'a team in a .claude/skills folder of your own is suggested');
 
   const r = await getJson('/api/skills/morning', { method: 'POST', body: { ids: ['scouter', 'weekly-review', 'nope'], start: '06:30', gap: 15 } });
   assert.deepEqual(r.morning.ids, ['scouter', 'weekly-review']);

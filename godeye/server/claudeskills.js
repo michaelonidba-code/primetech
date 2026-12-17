@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
 import { parseSkill } from './skills.js';
 
 const MARK = '.from-claude.json';
@@ -24,7 +25,9 @@ export function claudeRoots(cfg = {}, home = os.homedir()) {
   // The Claude desktop app keeps its own copy of your skills and plugins.
   const app = process.platform === 'win32' ? path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Claude')
     : process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support', 'Claude') : path.join(home, '.config', 'Claude');
-  return [path.join(base, 'skills'), path.join(base, 'plugins'), app, ...(cfg.skills?.claudeDirs || [])];
+  // Skills kept in this repository (.claude/skills next to the godeye folder) come along with every GodEye update.
+  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.claude', 'skills');
+  return [path.join(base, 'skills'), path.join(base, 'plugins'), app, repo, ...(cfg.skills?.claudeDirs || [])];
 }
 
 /** Every folder under `roots` that holds a SKILL.md, depth-limited, skipping trash and caches. */
