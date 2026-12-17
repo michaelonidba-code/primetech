@@ -199,9 +199,11 @@ Do **not** port-forward GodEye to the public internet.
 |---|---|---|
 | Linux | `deploy/godeye.service` | systemd user service with restart-on-failure; `loginctl enable-linger` keeps it running when you are logged out |
 | macOS | `deploy/com.godeye.plist` | launchd agent, starts at login, kept alive |
-| Windows | `deploy/install-windows.ps1` | scheduled task at sign-in with automatic restart |
+| Windows | `deploy/install-windows.ps1` | scheduled task at sign-in, no window, restarted within a minute if it stops, plus a check every 5 minutes |
 
-To keep the machine from sleeping from the moment GodEye starts, set `"keepAwake": { "onStart": true }`.
+To keep the machine from sleeping while GodEye runs, turn on **Keep host awake** in Systems → System (GodEye remembers it
+after a restart), or set `"keepAwake": { "onStart": true }`. On Windows, running the installer again updates GodEye and
+restarts it in the background.
 On a laptop, also keep it plugged in. Closing the lid still sleeps most laptops unless the OS is set to stay awake with the lid closed.
 
 ## Where to get API keys
@@ -265,7 +267,22 @@ schedule: ""
 ```
 
 Edit skills in the app (the ⋯ button on a skill), in Obsidian, or with Claude Code. Changes show up at once.
-To use a skill you wrote for Claude Code, copy its folder into `vault/skills/`.
+
+### Your skills from Claude
+
+GodEye uses the skills you already have in Claude. On start, and every 10 minutes while **keep in sync** is on
+(Systems → Skills), it looks in the Claude folders on the GodEye computer: `~/.claude/skills`, `~/.claude/plugins`
+(Claude Code and the plugins from your Claude account) and the Claude desktop app's folder. It copies each skill folder,
+with its references and scripts, into `vault/skills/` and marks it **✳ Claude**.
+
+- **⤓ From Claude** checks now.
+- **Import .zip** adds skills you exported from claude.ai (`.zip` or `.skill`), for when they are not on this computer.
+- A skill that changes in Claude is updated in GodEye, unless you edited it in GodEye: then your version stays.
+- A skill of your own with the same name is never replaced.
+- Add more folders to search with `"skills": { "claudeDirs": ["D:/my-skills"] }`.
+
+Skills that need a Claude connector (Gmail, Calendar and so on) can only do what GodEye's own tools can do: the web,
+your vault and notifications.
 
 ## Full control and the morning briefing
 

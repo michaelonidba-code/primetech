@@ -65,7 +65,7 @@ before(async () => {
   process.env.TEST_RT_KEY = 'sk-test-realtime';
   const cfgFile = path.join(tmp, 'godeye.json');
   fs.writeFileSync(cfgFile, JSON.stringify({
-    dataDir: path.join(tmp, 'data'), workspace: path.join(tmp, 'ws'), vault: path.join(tmp, 'vault'), defaultModel: SIM,
+    dataDir: path.join(tmp, 'data'), skills: { claudeRoots: [] }, workspace: path.join(tmp, 'ws'), vault: path.join(tmp, 'vault'), defaultModel: SIM,
     router: { small: SIM, big: SIM },
     voice: { realtime: { baseUrl: fakeUrl, apiKeyEnv: 'TEST_RT_KEY' }, local: { sttUrl: fakeUrl, ttsUrl: fakeUrl },
       voicestudio: { url: fakeUrl.replace('/v1', '/mcp/') } },

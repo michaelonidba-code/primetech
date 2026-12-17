@@ -4,6 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import zlibMod from 'node:zlib';
 import path from 'node:path';
 import { loadConfig } from '../server/config.js';
 import { createGodEye } from '../server/index.js';
@@ -26,7 +27,7 @@ fs.chmodSync(fakeCli, 0o755);
 before(async () => {
   const cfgFile = path.join(tmp, 'godeye.json');
   fs.writeFileSync(cfgFile, JSON.stringify({
-    dataDir: path.join(tmp, 'data'), workspace: path.join(tmp, 'ws'), vault, defaultModel: SIM,
+    dataDir: path.join(tmp, 'data'), skills: { claudeRoots: [] }, workspace: path.join(tmp, 'ws'), vault, defaultModel: SIM,
     router: { small: SIM, big: SIM },
     providers: {
       fakecli: { type: 'cli', command: fakeCli, args: ['--print'], modelFlag: '--model', modelAt: 1, models: ['default', 'big'] },
@@ -402,4 +403,72 @@ setTimeout(() => process.exit(0), 30000);
     ollama.baseUrl = saved.base;
     try { process.kill(Number(fs.readFileSync(pidFile, 'utf8'))); } catch {}
   }
+});
+
+// A tiny zip writer (deflated entries) for the import test.
+function zipOf(files) {
+  const zlib = zlibMod;
+  const locals = [], centrals = []; let off = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text), comp = zlib.deflateRawSync(data), n = Buffer.from(name);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(n.length, 26);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(n.length, 28); ch.writeUInt32LE(off, 42);
+    locals.push(lh, n, comp); centrals.push(ch, n); off += 30 + n.length + comp.length;
+  }
+  const cd = Buffer.concat(centrals), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(centrals.length / 2, 8); end.writeUInt16LE(centrals.length / 2, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+  return Buffer.concat([...locals, cd, end]);
+}
+
+test('skills from Claude are imported with their files, kept in sync, and never overwrite your own', async () => {
+  const claude = path.join(tmp, 'claude-home');
+  const put = (rel, text) => { const p = path.join(claude, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+  const md = (name, body) => `---\nname: "${name}"\ndescription: ${name} does things\n---\n\n${body}\n`;
+  put('plugins/synced/org/watchman/skills/watchman/SKILL.md', md('watchman', 'Read references/guide.md first.'));
+  put('plugins/synced/org/watchman/skills/watchman/references/guide.md', 'GUIDE-TEXT');
+  put('plugins/synced/org/watchman~g2/skills/watchman/SKILL.md', md('watchman', 'Read references/guide.md first.'));
+  put('skills/.trash/old/deleted-one/SKILL.md', md('deleted-one', 'gone'));
+  put('skills/my-own-claude-skill/SKILL.md', md('weekly-review', 'Should not replace the GodEye starter skill.'));
+  core.cfg.skills.claudeRoots = [path.join(claude, 'skills'), path.join(claude, 'plugins')];
+
+  let r = await getJson('/api/skills/claude/sync', { method: 'POST' });
+  assert.deepEqual(r.imported, ['watchman']);
+  assert.ok(r.skipped.some((s) => s.startsWith('weekly-review')), 'a GodEye skill with the same name is left alone');
+  const sk = r.skills.find((s) => s.id === 'watchman');
+  assert.ok(sk.claude && sk.files);
+  assert.equal(fs.readFileSync(path.join(vault, 'skills/watchman/references/guide.md'), 'utf8'), 'GUIDE-TEXT');
+  assert.ok(!fs.existsSync(path.join(vault, 'skills/deleted-one')), 'skills in the trash are not imported');
+  assert.match(fs.readFileSync(path.join(vault, 'skills/weekly-review/SKILL.md'), 'utf8'), /Write my weekly review/);
+
+  // A change in Claude is picked up on the next sync.
+  put('plugins/synced/org/watchman/skills/watchman/references/guide.md', 'GUIDE-V2');
+  put('plugins/synced/org/watchman~g2/skills/watchman/references/guide.md', 'GUIDE-V2');
+  r = await getJson('/api/skills/claude/sync', { method: 'POST' });
+  assert.deepEqual(r.updated, ['watchman']);
+  assert.equal(fs.readFileSync(path.join(vault, 'skills/watchman/references/guide.md'), 'utf8'), 'GUIDE-V2');
+
+  // Once you edit it in GodEye, Claude's copy no longer replaces it.
+  fs.appendFileSync(path.join(vault, 'skills/watchman/SKILL.md'), '\nMy own extra step.\n');
+  put('plugins/synced/org/watchman/skills/watchman/SKILL.md', md('watchman', 'Changed in Claude.'));
+  r = await getJson('/api/skills/claude/sync', { method: 'POST' });
+  assert.ok(r.skipped.some((s) => s === 'watchman: edited in GodEye'));
+  assert.match(fs.readFileSync(path.join(vault, 'skills/watchman/SKILL.md'), 'utf8'), /My own extra step/);
+
+  // The run tells the agent where the skill's files are.
+  const run = await waitRun((await getJson('/api/skills/watchman/run', { method: 'POST', body: {} })).id);
+  assert.equal(run.status, 'done');
+
+  // An exported .zip / .skill file works too; paths that climb out are ignored.
+  const zip = zipOf({ 'scout/SKILL.md': md('scout', 'Scout things.'), 'scout/scripts/a.py': 'print(1)', '../evil.txt': 'x' });
+  r = await getJson('/api/skills/import', { method: 'POST', body: { name: 'scout.skill', data: zip.toString('base64') } });
+  assert.deepEqual(r.imported, ['scout']);
+  assert.equal(fs.readFileSync(path.join(vault, 'skills/scout/scripts/a.py'), 'utf8'), 'print(1)');
+  assert.ok(!fs.existsSync(path.join(vault, 'evil.txt')) && !fs.existsSync(path.join(tmp, 'evil.txt')));
+  assert.equal((await call('/api/skills/import', { method: 'POST', body: { data: Buffer.from('nope').toString('base64') } })).status, 400);
+
+  // Sync can be switched off, and is on by default.
+  assert.equal((await getJson('/api/skills/claude')).sync, true);
+  assert.equal((await getJson('/api/skills/claude/auto', { method: 'POST', body: { on: false } })).sync, false);
+  await getJson('/api/skills/claude/auto', { method: 'POST', body: { on: true } });
+  core.cfg.skills.claudeRoots = [];
 });

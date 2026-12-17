@@ -485,3 +485,9 @@ dialog.wide { width: min(760px, 96vw); }
 .dot.stopped { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
 .auto-start { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 4px; margin: 0 6px; white-space: nowrap; font-size: 11px; }
 #providers .item a.btn { text-decoration: none; }
+
+.claude-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.claude-row label.btn { cursor: pointer; }
+.skill .from-claude { color: #d9a27a; }
+#skills.skill-grid { max-height: 560px; overflow-y: auto; }
+#skill-filter { min-width: 140px; flex: 0 1 200px; }

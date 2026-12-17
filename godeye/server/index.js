@@ -19,6 +19,7 @@ import { vapidKeys } from './push.js';
 import { Threads } from './threads.js';
 import { Vault } from './vault.js';
 import { Skills } from './skills.js';
+import { ClaudeSkills } from './claudeskills.js';
 import { Router } from './router.js';
 import { Voice, REALTIME_VOICES } from './voice.js';
 import { Today, activity } from './today.js';
@@ -66,13 +67,15 @@ export function createGodEye(cfg = loadConfig()) {
   core.missions = new Missions(core, new Store(path.join(cfg.dataDir, 'missions.json'), { missions: {} }));
   core.voice = new Voice(core);
   core.skills = new Skills(core, new Store(path.join(cfg.dataDir, 'skills.json'), { runs: [], schedules: {}, lastScheduled: {} }));
+  core.claudeSkills = new ClaudeSkills(core);
+  if (core.claudeSkills.on) core.claudeSkills.sync().catch((e) => console.error('[claude skills]', e.message));
   core.today = new Today(core);
   core.control = new Control(core);
   core.briefing = new Briefing(core);
   core.local = new LocalModels(core);
   core.local.boot();
   core.keepAwake = new KeepAwake((s) => bus.emit('keepawake', s));
-  if (cfg.keepAwake.onStart) core.keepAwake.enable();
+  if (core.settings.data.keepAwake ?? cfg.keepAwake.onStart) core.keepAwake.enable();
 
   // Fan bus events out to every connected device.
   for (const ev of ['mission', 'missions', 'devices', 'approval', 'keepawake', 'agents', 'thread', 'threads', 'skills', 'settings', 'today', 'providers', 'control', 'briefing']) {
@@ -157,6 +160,7 @@ export function createGodEye(cfg = loadConfig()) {
     pushKey: core.vapid.publicKey,
     pushEnabled: !!core.devices.store.data.devices[req.device.id]?.push,
     skills: core.skills.list(),
+    claudeSkills: core.claudeSkills.status(),
     skillRuns: core.skills.runs(),
     vault: core.vault.stats(),
     router: { small: cfg.router.small, big: cfg.router.big, smallNow: core.router.pick(2), bigNow: core.router.pick(3) },
@@ -327,10 +331,19 @@ export function createGodEye(cfg = loadConfig()) {
     const ok = core.approvals.resolve(req.params.id, body.approve === true, req.device.name);
     json(res, ok ? 200 : 404, { ok });
   });
-  route('POST', '/api/keepawake', async (req, res, body) => json(res, 200, body.on ? core.keepAwake.enable() : core.keepAwake.disable()));
+  // The choice is remembered, so GodEye keeps the computer awake again after a restart.
+  route('POST', '/api/keepawake', async (req, res, body) => {
+    core.settings.data.keepAwake = !!body.on;
+    core.settings.save();
+    json(res, 200, body.on ? core.keepAwake.enable() : core.keepAwake.disable());
+  });
 
   // ---------- skills ----------
   route('GET', '/api/skills', async (req, res) => json(res, 200, { skills: core.skills.list(), runs: core.skills.runs() }));
+  route('GET', '/api/skills/claude', async (req, res) => json(res, 200, core.claudeSkills.status()));
+  route('POST', '/api/skills/claude/sync', async (req, res) => json(res, 200, { ...(await core.claudeSkills.sync()), skills: core.skills.list() }));
+  route('POST', '/api/skills/claude/auto', async (req, res, body) => json(res, 200, core.claudeSkills.setSync(body.on)));
+  route('POST', '/api/skills/import', async (req, res, body) => json(res, 200, { ...core.claudeSkills.importArchive(body.data, String(body.name || 'upload.zip').slice(0, 80)), skills: core.skills.list() }));
   route('POST', '/api/skills/generate', async (req, res, body) => json(res, 200, { created: await core.skills.generate(body.text, body.model) }));
   route('POST', '/api/skills', async (req, res, body) => {
     const sid = String(body.id || body.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
@@ -567,7 +580,7 @@ export function createGodEye(cfg = loadConfig()) {
       }
       const m = url.pathname.match(r.re);
       req.params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
-      const body = req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req, url.pathname === '/api/voice/transcribe' ? 12 * 2 ** 20 : undefined);
+      const body = req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req, url.pathname === '/api/voice/transcribe' ? 12 * 2 ** 20 : url.pathname === '/api/skills/import' ? 30 * 2 ** 20 : undefined);
       await r.handler(req, res, body);
     } catch (e) {
       if (!res.headersSent) json(res, e.status || 500, { error: e.message });
@@ -589,6 +602,7 @@ export function createGodEye(cfg = loadConfig()) {
     clearInterval(telemetry);
     core.missions.stop();
     core.skills.stop();
+    core.claudeSkills.stop();
     core.briefing.close();
     core.local.close();
     core.keepAwake.disable();
