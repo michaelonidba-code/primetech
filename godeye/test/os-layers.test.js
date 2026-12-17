@@ -472,3 +472,42 @@ test('skills from Claude are imported with their files, kept in sync, and never 
   await getJson('/api/skills/claude/auto', { method: 'POST', body: { on: true } });
   core.cfg.skills.claudeRoots = [];
 });
+
+test('agents can run every morning, one after another, and the briefing sums up their reports', async () => {
+  const claude = path.join(tmp, 'claude-morning');
+  const put = (rel, text) => { const p = path.join(claude, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+  put('plugins/synced/o/scouter/skills/scouter/SKILL.md', '---\nname: scouter\ndescription: My property scout agent.\n---\n\nFind places.\n');
+  put('plugins/synced/o/bundle/skills/helper/SKILL.md', '---\nname: helper\ndescription: The ads agent of a big plugin.\n---\n\nHelp.\n');
+  core.cfg.skills.claudeRoots = [path.join(claude, 'plugins')];
+  await getJson('/api/skills/claude/sync', { method: 'POST' });
+  core.cfg.skills.claudeRoots = [];
+  let skills = (await getJson('/api/skills')).skills;
+  assert.equal(skills.find((s) => s.id === 'scouter').persona, true, 'an agent of your own is suggested');
+  assert.equal(skills.find((s) => s.id === 'helper').persona, false, 'one skill of a larger plugin is not');
+
+  const r = await getJson('/api/skills/morning', { method: 'POST', body: { ids: ['scouter', 'weekly-review', 'nope'], start: '06:30', gap: 15 } });
+  assert.deepEqual(r.morning.ids, ['scouter', 'weekly-review']);
+  const sched = Object.fromEntries(r.skills.map((s) => [s.id, s.schedule]));
+  assert.equal(sched.scouter, '06:30');
+  assert.equal(sched['weekly-review'], '06:45');
+  assert.equal((await call('/api/skills/morning', { method: 'POST', body: { ids: [], start: '7am' } })).status, 400);
+
+  // A scheduled run is told it is unattended and must not act without an OK.
+  core.skills.store.data.lastScheduled.scouter = '';
+  core.skills.store.data.schedules.scouter = '00:00';
+  core.skills.tickSchedule();
+  const run = core.skills.store.data.runs.find((x) => x.skill === 'scouter' && x.trigger === 'schedule');
+  assert.ok(run);
+  const done = await waitRun(run.id);
+  assert.equal(done.status, 'done');
+  assert.ok(core.skills.todaysReports().some((x) => x.skill === 'scouter'));
+
+  // The briefing's input lists this morning's reports.
+  const b = core.briefing.run();
+  assert.match(core.skills.getRun(b.id).input, /My agents ran this morning[\s\S]*scouter/);
+  await waitRun(b.id);
+
+  // Dropping a skill from the list clears its morning time.
+  const off = await getJson('/api/skills/morning', { method: 'POST', body: { ids: [] } });
+  assert.equal(off.skills.find((s) => s.id === 'weekly-review').schedule, '');
+});

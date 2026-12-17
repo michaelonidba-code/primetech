@@ -649,6 +649,34 @@ function claudeResult(r) {
   if (r.skills) { S.state.skills = r.skills; renderSkills(); }
 }
 $('#skill-filter').oninput = () => renderSkills();
+function renderMorningList() {
+  const chosen = new Set([...$('#morning-list').querySelectorAll('input:checked')].map((i) => i.value));
+  const q = $('#morning-filter').value.trim().toLowerCase();
+  const skills = [...(S.state.skills || [])].sort((a, b) => (b.persona - a.persona) || a.name.localeCompare(b.name));
+  $('#morning-list').innerHTML = skills.map((s) => `<label class="${q && !`${s.name} ${s.description}`.toLowerCase().includes(q) ? 'hidden' : ''}">
+      <input type="checkbox" value="${esc(s.id)}" ${chosen.has(s.id) ? 'checked' : ''}> <span><b>${esc(s.name)}</b>${s.persona ? ' <span class="from-claude small">agent</span>' : ''}</span>
+      <span class="dim small">${esc(s.description)}</span></label>`).join('');
+}
+$('#morning-btn').onclick = () => {
+  const m = S.state.morning || { ids: [], start: '07:00', gap: 10 };
+  const pre = new Set(m.ids.length ? m.ids : (S.state.skills || []).filter((s) => s.persona).map((s) => s.id));
+  $('#morning-start').value = m.start; $('#morning-gap').value = m.gap; $('#morning-filter').value = '';
+  $('#morning-list').innerHTML = [...pre].map((id) => `<input type="checkbox" value="${esc(id)}" checked>`).join('');
+  renderMorningList();
+  $('#morning-dialog').showModal();
+};
+$('#morning-filter').oninput = renderMorningList;
+$('#morning-form').onsubmit = async (e) => {
+  if (e.submitter?.value !== 'save') return;
+  e.preventDefault();
+  const ids = [...$('#morning-list').querySelectorAll('input:checked')].map((i) => i.value);
+  try {
+    const r = await api('/api/skills/morning', { method: 'POST', body: { ids, start: $('#morning-start').value, gap: Number($('#morning-gap').value) } });
+    S.state.morning = r.morning; S.state.skills = r.skills; renderSkills();
+    $('#morning-dialog').close();
+    toast('Every morning', ids.length ? `${ids.length} agents run from ${r.morning.start}, ${r.morning.gap} minutes apart.` : 'Morning runs turned off.');
+  } catch (err) { toast('Every morning', err.message); }
+};
 $('#claude-sync').onclick = async () => {
   try {
     const r = await api('/api/skills/claude/sync', { method: 'POST' });

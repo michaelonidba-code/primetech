@@ -146,15 +146,24 @@ Installed from Chrome, GodEye becomes a real Android app (a WebAPK): it has its 
 * **Notifications** (over HTTPS) vibrate, and approvals have **Approve / Deny** buttons right in the notification shade.
 * Chrome only offers **Install app** over HTTPS or on `localhost`. Use Tailscale (next section) for the phone.
 
-**Run the GodEye server on the phone itself (Termux).** Install [Termux](https://f-droid.org/packages/com.termux/) from F-Droid (the Play Store build is outdated), then:
+**Run the GodEye server on the phone itself (Termux), non-stop.** Install [Termux](https://f-droid.org/packages/com.termux/)
+from F-Droid (the Play Store build is outdated), and also Termux:Boot and Termux:API from F-Droid. Open Termux:Boot once.
+Then, in Termux:
 
 ```sh
-pkg install git
-git clone https://github.com/michaelonidba-code/primetech && cd primetech/godeye
-bash deploy/termux-setup.sh
+curl -fsSL https://raw.githubusercontent.com/michaelonidba-code/primetech/main/godeye/deploy/get-godeye-termux.sh | bash
 ```
 
-It installs Node, keeps the phone awake with `termux-wake-lock`, and can start GodEye at boot (with the Termux:Boot app). Open `http://localhost:7777` in Chrome on the phone. Set Termux's battery use to **Unrestricted** in Android settings, or Android will stop it in the background. Keep-awake in GodEye uses the Termux wake lock on Android.
+It installs Node and GodEye, then starts GodEye in the background.
+
+- **Stays running:** it holds a wake lock, restarts GodEye within 5 seconds if it stops, and starts it again when the phone starts.
+- **Updating:** run the same line again. It updates GodEye and restarts it.
+- **Address:** open `http://localhost:7777` in Chrome on the phone. The setup prints the access key.
+- **API keys:** put lines such as `export ANTHROPIC_API_KEY=...` in `~/.godeye-env`.
+- **Battery:** set Termux's battery use to **Unrestricted** in Android settings, or Android stops it in the background.
+- **Your Claude skills:** the phone has no Claude folders, so use **Import .zip** in Systems → Skills.
+
+If your PC already runs GodEye, turn on morning agents on one of the two only, or each agent runs twice.
 
 ### iPhone and iPad
 
@@ -280,6 +289,14 @@ with its references and scripts, into `vault/skills/` and marks it **✳ Claude*
 - A skill that changes in Claude is updated in GodEye, unless you edited it in GodEye: then your version stays.
 - A skill of your own with the same name is never replaced.
 - Add more folders to search with `"skills": { "claudeDirs": ["D:/my-skills"] }`.
+
+### Your agents every morning
+
+**🌅 Every morning** (Systems → Skills) runs the skills you tick each morning, one after another: the first at 07:00,
+then every 10 minutes (you choose both). It ticks your own agents from Claude for you. Each run looks at its earlier
+reports, moves the work forward and saves a new report. Nobody watches a morning run, so it never sends, posts, applies,
+buys or signs anything: those steps are listed under **Needs your OK**. The spoken morning briefing (08:45 by default)
+then gives one line for each agent's report.
 
 Skills that need a Claude connector (Gmail, Calendar and so on) can only do what GodEye's own tools can do: the web,
 your vault and notifications.

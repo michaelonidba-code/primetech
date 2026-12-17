@@ -19,6 +19,7 @@ When someone opens this folder in Claude Code and asks to set up GodEye, walk th
    body: numbered steps and the shape of the finished output). Agents running a skill can use `http_get`,
    `read_file`/`write_file`/`list_files` with `vault/...` paths, `vault_search`, `remember`/`recall` and `notify_device`.
    Skills they already have in Claude are copied in automatically (Systems → Skills → ⤓ From Claude, or Import .zip).
+   🌅 Every morning runs chosen skills one after another each morning; the spoken briefing sums up their reports.
    Suggest a schedule only for daily tasks (a morning brief at 07:30, say). The app's "✨ From my day" button does the same.
    Their day plan lives in `vault/TODAY.md` (`- HH:MM what` schedule lines, `- [ ] task` lines); the HUD and Dashboard read it.
 5. **Engine.** If `claude` or `codex` is installed, explain the engine switch (the switch at the top, or Systems → Engine) and the Auto router.
@@ -27,7 +28,7 @@ When someone opens this folder in Claude Code and asks to set up GodEye, walk th
 7. **Morning briefing and full control.** The spoken morning briefing (Systems → Morning briefing) is on at 08:45 by default;
    ask what time suits them. Full control (Systems → System) lets agents run commands anywhere on the computer; it is off
    by default, and only they should turn it on.
-8. **Phone.** Point them to README → "Connect your phone".
+8. **Phone.** Point them to README → "Connect your phone". To run GodEye on Android itself: `deploy/get-godeye-termux.sh` (README → Android).
 
 ## Layout
 

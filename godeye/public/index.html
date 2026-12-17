@@ -269,6 +269,7 @@
           <div class="row tight"><button class="btn small" id="forge-btn" title="Describe your day and get skills for it">✨ From my day</button>
           <button class="icon-btn" id="new-skill" title="New skill">＋</button></div></header>
         <div class="claude-row">
+          <button class="btn small" id="morning-btn" title="Run your agents every morning, one after another">🌅 Every morning</button>
           <button class="btn small" id="claude-sync" title="Copy the skills from Claude on this computer (Claude Code, the Claude app, your plugins)">⤓ From Claude</button>
           <label class="btn small" title="Add skills you exported from claude.ai (.zip or .skill)">Import .zip<input type="file" id="claude-zip" accept=".zip,.skill" multiple hidden></label>
           <label class="auto-start" title="Check Claude's folders for new and changed skills every 10 minutes"><input type="checkbox" id="claude-auto"> keep in sync</label>
@@ -379,6 +380,18 @@
     <textarea id="a-system" rows="6" placeholder="System prompt: who is this agent and how should it work?" required></textarea>
     <div id="a-tools" class="chips"></div>
     <div class="row end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn danger hidden" id="a-delete" type="button">Delete</button><button class="btn primary" value="save">Save agent</button></div>
+  </form>
+</dialog>
+<dialog id="morning-dialog" class="panel wide">
+  <form method="dialog" id="morning-form" class="stack">
+    <h2>Run my agents every morning</h2>
+    <p class="dim">Each one runs on its own, a few minutes apart, and saves a report to your second brain. Your spoken morning
+      briefing then sums them up. A morning run only prepares work: anything that would send, post, apply or buy is listed for your OK.</p>
+    <div class="row"><label class="mini">First one at <input type="time" id="morning-start" value="07:00" required></label>
+      <label class="mini">Minutes apart <input type="number" id="morning-gap" value="10" min="1" max="120"></label></div>
+    <input type="search" id="morning-filter" placeholder="Find a skill" aria-label="Find a skill">
+    <div id="morning-list" class="morning-list"></div>
+    <div class="row end"><button class="btn ghost" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="save" id="morning-save">Save</button></div>
   </form>
 </dialog>
 <dialog id="skill-dialog" class="panel wide">
