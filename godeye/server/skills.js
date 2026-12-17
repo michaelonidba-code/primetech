@@ -121,6 +121,8 @@ export class Skills {
       const sched = this.store.data.schedules[d.name];
       out.push({
         id: d.name, name: meta.name || d.name, description: meta.description || '', body,
+        claude: fs.existsSync(path.join(this.dir, d.name, '.from-claude.json')),
+        files: fs.readdirSync(path.join(this.dir, d.name)).some((f) => f !== 'SKILL.md' && !f.startsWith('.')),
         agent: meta.agent || '', model: meta.model || '', input: meta.input || '',
         schedule: sched !== undefined ? sched : HHMM.test(meta.schedule || '') ? meta.schedule : '',
       });
@@ -203,6 +205,7 @@ export class Skills {
     try {
       if (!skill) throw new Error('The skill was removed');
       const task = `SKILL RUN: "${skill.name}"\n\n${skill.body}` +
+        (skill.files ? `\n\nThis skill's folder is vault/skills/${skill.id}/: read its references and scripts from there with read_file and list_files when the steps name them.` : '') +
         (r.input ? `\n\n## Input\n${r.input}` : '') +
         `\n\nToday is ${new Date().toDateString()}. Work on your own; nobody is watching this run, so do not ask questions. ` +
         'End with the finished deliverable in Markdown: it is saved to the vault as the output of this run.';

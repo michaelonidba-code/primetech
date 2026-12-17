@@ -268,6 +268,13 @@
         <header class="panel-h"><h2>Skills</h2>
           <div class="row tight"><button class="btn small" id="forge-btn" title="Describe your day and get skills for it">✨ From my day</button>
           <button class="icon-btn" id="new-skill" title="New skill">＋</button></div></header>
+        <div class="claude-row">
+          <button class="btn small" id="claude-sync" title="Copy the skills from Claude on this computer (Claude Code, the Claude app, your plugins)">⤓ From Claude</button>
+          <label class="btn small" title="Add skills you exported from claude.ai (.zip or .skill)">Import .zip<input type="file" id="claude-zip" accept=".zip,.skill" multiple hidden></label>
+          <label class="auto-start" title="Check Claude's folders for new and changed skills every 10 minutes"><input type="checkbox" id="claude-auto"> keep in sync</label>
+          <span class="dim small grow" id="claude-status"></span>
+          <input id="skill-filter" type="search" placeholder="Find a skill" aria-label="Find a skill">
+        </div>
         <div id="skills" class="skill-grid"></div>
         <h3 class="sub-h">Recent runs</h3>
         <ul id="skill-runs" class="list"></ul>

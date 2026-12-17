@@ -14,7 +14,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'godeye-test-'));
 before(async () => {
   const cfgFile = path.join(tmp, 'godeye.json');
   fs.writeFileSync(cfgFile, JSON.stringify({
-    dataDir: path.join(tmp, 'data'), workspace: path.join(tmp, 'ws'), vault: path.join(tmp, 'vault'), defaultModel: 'simulator:godeye-sim',
+    dataDir: path.join(tmp, 'data'), skills: { claudeRoots: [] }, workspace: path.join(tmp, 'ws'), vault: path.join(tmp, 'vault'), defaultModel: 'simulator:godeye-sim',
     missions: { concurrency: 2, maxCycles: 3, maxStepsPerCycle: 4 },
   }));
   core = createGodEye(loadConfig(cfgFile));

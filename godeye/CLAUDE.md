@@ -18,6 +18,7 @@ When someone opens this folder in Claude Code and asks to set up GodEye, walk th
    `vault/skills/<kebab-id>/SKILL.md` (frontmatter: `name`, `description`, optional `input`, optional `schedule: "HH:MM"`;
    body: numbered steps and the shape of the finished output). Agents running a skill can use `http_get`,
    `read_file`/`write_file`/`list_files` with `vault/...` paths, `vault_search`, `remember`/`recall` and `notify_device`.
+   Skills they already have in Claude are copied in automatically (Systems → Skills → ⤓ From Claude, or Import .zip).
    Suggest a schedule only for daily tasks (a morning brief at 07:30, say). The app's "✨ From my day" button does the same.
    Their day plan lives in `vault/TODAY.md` (`- HH:MM what` schedule lines, `- [ ] task` lines); the HUD and Dashboard read it.
 5. **Engine.** If `claude` or `codex` is installed, explain the engine switch (the switch at the top, or Systems → Engine) and the Auto router.
@@ -30,6 +31,6 @@ When someone opens this folder in Claude Code and asks to set up GodEye, walk th
 
 ## Layout
 
-- `server/` back end: `index.js` routes, `skills.js`, `vault.js`, `today.js` (TODAY.md + week activity), `control.js` (full control, morning briefing), `tls.js` (self-made certificate, http + https on one port), `local.js` (Ollama / LM Studio start and model download), `router.js`, `voice.js`, `providers.js`, `agents.js`, `tools.js`, `missions.js`.
+- `server/` back end: `index.js` routes, `skills.js`, `vault.js`, `today.js` (TODAY.md + week activity), `control.js` (full control, morning briefing), `tls.js` (self-made certificate, http + https on one port), `local.js` (Ollama / LM Studio start and model download), `claudeskills.js` (imports skills from Claude's folders and .zip exports), `router.js`, `voice.js`, `providers.js`, `agents.js`, `tools.js`, `missions.js`.
 - `public/` web app: `index.html`, `app.js`, `style.css`.
 - `vault/`, `data/`, `workspace/` are user data and are git-ignored.

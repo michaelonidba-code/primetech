@@ -621,9 +621,10 @@ const ago = (t) => { const m = (Date.now() - t) / 60000; return m < 1 ? 'now' : 
 function renderSkills() {
   const runs = S.state.skillRuns || [];
   const busy = new Set(runs.filter((r) => ['queued', 'running'].includes(r.status)).map((r) => r.skill));
-  $('#skills').innerHTML = (S.state.skills || []).map((s) => `<div class="skill ${busy.has(s.id) ? 'running' : ''}" role="button" tabindex="0" data-skill="${esc(s.id)}" title="${esc(s.description)}">
+  const q = ($('#skill-filter')?.value || '').trim().toLowerCase();
+  $('#skills').innerHTML = (S.state.skills || []).filter((s) => !q || `${s.name} ${s.description}`.toLowerCase().includes(q)).map((s) => `<div class="skill ${busy.has(s.id) ? 'running' : ''}" role="button" tabindex="0" data-skill="${esc(s.id)}" title="${esc(s.description)}">
       <span class="n">${esc(s.name)}</span><span class="d">${esc(s.description)}</span>
-      <span class="f">${s.schedule ? `<span class="sch">⏰ ${esc(s.schedule)}</span>` : ''}${s.input ? '<span>✎ input</span>' : ''}
+      <span class="f">${s.claude ? '<span class="from-claude" title="From Claude">✳ Claude</span>' : ''}${s.schedule ? `<span class="sch">⏰ ${esc(s.schedule)}</span>` : ''}${s.input ? '<span>✎ input</span>' : ''}
         ${!busy.has(s.id) && s.lastRun ? `<span>${s.lastRun.status === 'done' ? '✓' : s.lastRun.status === 'failed' ? '⚠' : '·'} ${ago(s.lastRun.at)}</span>` : ''}</span>
       <button class="icon-btn edit" data-edit-skill="${esc(s.id)}" title="Edit, schedule or delete">⋯</button></div>`).join('')
     || '<p class="dim small">No skills yet. Click ✨ From my day to create some.</p>';
@@ -633,7 +634,41 @@ function renderSkills() {
       <span class="dim small">${ago(r.finishedAt || r.startedAt)}</span><span class="badge status-${r.status}">${r.status}</span></li>`).join('')
     || '<li class="dim small">Runs appear here. Every output is also saved in your second brain.</li>';
   renderSkillsHud(busy);
+  renderClaudeSkills();
 }
+function renderClaudeSkills() {
+  const c = S.state.claudeSkills;
+  if (!c) return;
+  $('#claude-auto').checked = !!c.sync;
+  const n = (S.state.skills || []).filter((s) => s.claude).length;
+  $('#claude-status').textContent = n ? `${n} from Claude${c.last?.at ? ` · checked ${ago(c.last.at)}` : ''}` : c.last?.at ? 'No Claude skills found on this computer yet. Use Import .zip.' : '';
+}
+function claudeResult(r) {
+  const parts = [r.imported?.length && `${r.imported.length} added`, r.updated?.length && `${r.updated.length} updated`].filter(Boolean);
+  toast('Skills from Claude', (parts.join(', ') || 'Nothing new') + (r.skipped?.length ? `. Skipped: ${r.skipped.slice(0, 3).join('; ')}` : ''));
+  if (r.skills) { S.state.skills = r.skills; renderSkills(); }
+}
+$('#skill-filter').oninput = () => renderSkills();
+$('#claude-sync').onclick = async () => {
+  try {
+    const r = await api('/api/skills/claude/sync', { method: 'POST' });
+    S.state.claudeSkills = { ...(S.state.claudeSkills || {}), last: r };
+    claudeResult(r);
+  } catch (err) { toast('Skills from Claude', err.message); }
+};
+$('#claude-auto').onchange = async (e) => {
+  try { S.state.claudeSkills = await api('/api/skills/claude/auto', { method: 'POST', body: { on: e.target.checked } }); renderClaudeSkills(); }
+  catch (err) { toast('Skills from Claude', err.message); }
+};
+$('#claude-zip').onchange = async (e) => {
+  for (const f of e.target.files) {
+    try {
+      const data = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = no; fr.readAsDataURL(f); });
+      claudeResult(await api('/api/skills/import', { method: 'POST', body: { name: f.name, data } }));
+    } catch (err) { toast(f.name, err.message); }
+  }
+  e.target.value = '';
+};
 async function startSkill(s, input = '') {
   try {
     await api(`/api/skills/${s.id}/run`, { method: 'POST', body: { input } });
