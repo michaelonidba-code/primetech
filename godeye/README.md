@@ -282,7 +282,9 @@ Edit skills in the app (the ⋯ button on a skill), in Obsidian, or with Claude 
 GodEye uses the skills you already have in Claude. On start, and every 10 minutes while **keep in sync** is on
 (Systems → Skills), it looks in the Claude folders on the GodEye computer: `~/.claude/skills`, `~/.claude/plugins`
 (Claude Code and the plugins from your Claude account), the Claude desktop app's folder, and the `.claude/skills`
-folder of this repository, so a skill committed there arrives with the next GodEye update. It copies each skill folder,
+folder of this repository, so a skill committed there arrives with the next GodEye update.
+Keep personal skills in a **private** repository instead: clone it as `GodEye/claude-skills` (next to the GodEye
+folder, with its skills in `.claude/skills/`) and GodEye finds them too. The installers pull it when they update GodEye. It copies each skill folder,
 with its references and scripts, into `vault/skills/` and marks it **✳ Claude**.
 
 - **⤓ From Claude** checks now.
