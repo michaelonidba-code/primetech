@@ -26,8 +26,11 @@ export function claudeRoots(cfg = {}, home = os.homedir()) {
   const app = process.platform === 'win32' ? path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Claude')
     : process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support', 'Claude') : path.join(home, '.config', 'Claude');
   // Skills kept in this repository (.claude/skills next to the godeye folder) come along with every GodEye update.
-  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.claude', 'skills');
-  return [path.join(base, 'skills'), path.join(base, 'plugins'), app, repo, ...(cfg.skills?.claudeDirs || [])];
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const repo = path.resolve(here, '..', '..', '.claude', 'skills');
+  // A private skills repository cloned next to GodEye (GodEye/claude-skills) is found too.
+  const own = path.resolve(here, '..', '..', '..', 'claude-skills', '.claude', 'skills');
+  return [path.join(base, 'skills'), path.join(base, 'plugins'), app, repo, own, ...(cfg.skills?.claudeDirs || [])];
 }
 
 /** Every folder under `roots` that holds a SKILL.md, depth-limited, skipping trash and caches. */

@@ -13,4 +13,10 @@ Invoke-WebRequest 'https://github.com/michaelonidba-code/primetech/archive/refs/
 Write-Host "  Unpacking to $dest..."
 Expand-Archive $zip $dest -Force
 Remove-Item $zip -ErrorAction SilentlyContinue
+# Your own skills repository, if you cloned it next to GodEye: bring it up to date too.
+$skillsRepo = Join-Path $dest 'claude-skills'
+if ((Test-Path (Join-Path $skillsRepo '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+  Write-Host "  Updating your skills in $skillsRepo..."
+  git -C $skillsRepo pull --ff-only
+}
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dest 'primetech-main\godeye\deploy\setup-windows.ps1')

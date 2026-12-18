@@ -12,4 +12,9 @@ else
   echo "==> Downloading GodEye"
   git clone --depth 1 https://github.com/michaelonidba-code/primetech.git ~/GodEye/primetech
 fi
+# Your own skills repository, if you cloned it next to GodEye: bring it up to date too.
+if [ -d ~/GodEye/claude-skills/.git ]; then
+  echo "==> Updating your skills"
+  git -C ~/GodEye/claude-skills pull --ff-only || echo "    Could not update ~/GodEye/claude-skills; GodEye keeps the skills it has."
+fi
 exec bash ~/GodEye/primetech/godeye/deploy/termux-setup.sh < /dev/tty
