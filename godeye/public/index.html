@@ -227,6 +227,14 @@
           <select id="engine-select"></select></label>
         <div class="engine-quick" id="engine-quick"></div>
         <p class="dim small" id="router-line"></p>
+        <h3 class="mini">Claude powers (Claude API engine)</h3>
+        <div class="claude-powers" id="claude-powers">
+          <label class="toggle"><input type="checkbox" data-power="webSearch"><span></span> Search the web</label>
+          <label class="toggle"><input type="checkbox" data-power="webFetch"><span></span> Read web pages</label>
+          <label class="toggle"><input type="checkbox" data-power="codeExecution"><span></span> Run code in a sandbox</label>
+          <label class="toggle"><input type="checkbox" data-power="fast"><span></span> Fast mode (Opus 5.5, Fable 5.2; costs more)</label>
+        </div>
+        <p class="dim small">These run on Anthropic's side during an answer and are billed by Anthropic.</p>
       </section>
 
       <section class="panel" id="voice-panel">

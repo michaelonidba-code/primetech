@@ -4,7 +4,7 @@
   "defaultModel": "auto",
 
   "vault": { "path": "./vault", "saveConversations": true },
-  "router": { "small": "anthropic:claude-haiku-5-5", "big": "anthropic:claude-opus-5-5" },
+  "router": { "small": "anthropic:claude-haiku-5-5", "big": "anthropic:claude-opus-5-6" },
   "skills": { "concurrency": 2 },
   "voice": {
     "mode": "realtime",

@@ -238,7 +238,7 @@ Restart GodEye after adding a key. Connected providers show **ready** in the Neu
 Copy `config/godeye.example.json` to `config/godeye.json` and edit it. You can:
 
 * use your Obsidian vault as the second brain: `"vault": { "path": "C:/Users/you/Documents/MyVault" }`. GodEye adds its folders and never overwrites your files;
-* set the router's models: `"router": { "small": "anthropic:claude-haiku-5-5", "big": "anthropic:claude-opus-5-5" }`;
+* set the router's models: `"router": { "small": "anthropic:claude-haiku-5-5", "big": "anthropic:claude-opus-5-6" }`;
 * turn on the terminal panel: `"tools": { "terminal": { "enabled": true } }`. It runs what you type, in the vault folder, from any signed-in device;
 * set up local voice. Run a Whisper server such as [Speaches](https://github.com/speaches-ai/speaches) (port 8000) and
   [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) (port 8880); the defaults already point there:
@@ -254,6 +254,23 @@ Copy `config/godeye.example.json` to `config/godeye.json` and edit it. You can:
 * set `defaultModel` (format `provider:model`, e.g. `ollama:llama3.2`);
 * enable the shell tool (`tools.shell.enabled`). Each command still needs your approval unless you set `requireApproval: false`, which is not recommended;
 * tune mission concurrency, cycles and steps.
+
+### Claude powers
+
+With the Claude API engine (`ANTHROPIC_API_KEY`, or `ant auth login` on the GodEye computer), Claude Opus 5.6 is the default model.
+Every agent, mission and skill on it can also:
+
+* **search the web** and **read web pages** while it answers, with sources;
+* **run code** in a sandbox on Anthropic's side (Python and shell), to calculate, check data or make files;
+* **use your MCP servers**: remote tool servers you list under `providers.anthropic.mcpServers`, for example
+  `[{ "name": "notes", "url": "https://example.com/mcp", "tokenEnv": "NOTES_MCP_TOKEN" }]` (https only; the token is read from that environment variable);
+* **reuse its cache**: the shared start of a conversation is cached, so long agent runs cost less and answer sooner;
+* **fall back** to another Claude model by itself if a request is declined.
+
+Turn the first three on or off in Systems → Engine → Claude powers. Searches, page reads and sandbox time are billed by Anthropic.
+Fast mode (same switches, off by default) answers up to 2.5 times faster on Claude Opus 5.5 and Claude Fable 5.2, at a higher price.
+Claude Opus 5.6 needs an Anthropic account with standard 30-day data retention. If your organization uses zero data retention,
+set the engine to `anthropic:claude-opus-5-5`.
 
 Data lives in `data/` (agents, missions, devices, memory, skill runs, access key). Agent file output goes to `workspace/`;
 notes, conversations, skills and their outputs go to `vault/`.

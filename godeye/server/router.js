@@ -42,7 +42,7 @@ export class Router {
         'tier 2: a quick fact, definition, small rewrite, chit-chat or a simple question.\n' +
         'tier 3: anything that needs reasoning, planning, code, research, long writing or several steps. When unsure, choose 3.';
       try {
-        const reply = await this.core.providers.complete(this.pick(2), { system, signal, maxTokens: 200, messages: [{ role: 'user', content: String(text).slice(0, 4000) }] });
+        const reply = await this.core.providers.complete(this.pick(2), { system, signal, maxTokens: 200, plain: true, messages: [{ role: 'user', content: String(text).slice(0, 4000) }] });
         const m = reply.match(/\{[\s\S]*?\}/);
         const v = m ? JSON.parse(m[0]) : null;
         if (v && [1, 2, 3].includes(Number(v.tier))) verdict = { tier: Number(v.tier), skill: v.skill || null, reason: String(v.reason || '').slice(0, 120) };

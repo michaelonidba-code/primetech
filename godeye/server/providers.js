@@ -43,7 +43,54 @@ export const onPath = (cmd) => !!findCommand(cmd);
 export const forgetCommand = (cmd) => pathCache.delete(cmd);
 
 // Claude models that accept server-side refusal fallbacks.
-const FALLBACK_MODELS = /^claude-(fable-5|mythos-5|opus-5|sonnet-5-5)/;
+const FALLBACK_MODELS = /^claude-(fable-5|mythos-5|opus-5|sonnet-5-[56])/;
+// Models that take the newest web tools (with dynamic filtering) and code execution: Claude 4.6 and later.
+const NEW_TOOLS_MODELS = /^claude-(fable|mythos|opus-5|opus-4-[6-9]|sonnet-5|sonnet-4-6|haiku-5)/;
+// Models that offer fast mode (speed: "fast") without a research-preview beta.
+const FAST_MODELS = /^claude-(opus-5-5|fable-5-2|mythos-5-2)/;
+const MAX_RESUMES = 5;
+
+/** Claude's server tools for this provider and model: they run on Anthropic's side during the answer. */
+export function claudeServerTools(p, model) {
+  const fresh = NEW_TOOLS_MODELS.test(model);
+  const tools = [];
+  if (p.webSearch !== false) tools.push({ type: fresh ? 'web_search_20260318' : 'web_search_20250305', name: 'web_search', max_uses: p.webSearchMaxUses || 8 });
+  if (p.webFetch !== false) tools.push({ type: fresh ? 'web_fetch_20260318' : 'web_fetch_20250910', name: 'web_fetch', max_uses: p.webFetchMaxUses || 8 });
+  if (p.codeExecution !== false && fresh) tools.push({ type: 'code_execution_20260521', name: 'code_execution' });
+  return tools;
+}
+
+/** The request body for a Claude answer, with GodEye's settings for that provider applied. */
+export function claudeRequest(p, model, { system, messages, maxTokens, plain }) {
+  const body = {
+    model,
+    max_tokens: maxTokens || 32000,
+    system: system || undefined,
+    messages: [...messages],
+    output_config: p.effort ? { effort: p.effort } : undefined,
+  };
+  const betas = [];
+  // Automatic prompt caching: the shared start of a conversation (system prompt, earlier turns) is read from cache.
+  if (p.cache !== false) body.cache_control = { type: 'ephemeral' };
+  // plain: a quick internal call (routing, a final summary) gets no tools.
+  const tools = plain ? [] : claudeServerTools(p, model);
+  const mcp = (plain ? [] : p.mcpServers || []).filter((s) => s && s.name && /^https:\/\//.test(s.url || '')).map((s) => {
+    const token = s.tokenEnv ? process.env[s.tokenEnv] : undefined;
+    return { type: 'url', name: String(s.name), url: s.url, ...(token ? { authorization_token: token } : {}) };
+  });
+  if (mcp.length) {
+    body.mcp_servers = mcp;
+    tools.push(...mcp.map((s) => ({ type: 'mcp_toolset', mcp_server_name: s.name })));
+    betas.push('mcp-client-2025-11-20');
+  }
+  if (tools.length) body.tools = tools;
+  if (p.fast && FAST_MODELS.test(model)) body.speed = 'fast';
+  if (FALLBACK_MODELS.test(model) && p.fallbacks !== false) {
+    betas.push('server-side-fallback-2026-07-01');
+    body.fallbacks = 'default';
+  }
+  return { body, betas };
+}
 
 export class Providers {
   constructor(cfg) {
@@ -144,36 +191,37 @@ export class Providers {
     }
   }
 
-  async *rawStream(ref, { system = '', messages, signal, maxTokens } = {}) {
+  async *rawStream(ref, { system = '', messages, signal, maxTokens, plain } = {}) {
     const { providerId, model } = this.parse(ref);
     const p = this.get(providerId);
     const key = this.key(p);
     switch (p.type) {
       case 'anthropic': {
-        const body = {
-          model,
-          max_tokens: maxTokens || 32000,
-          system: system || undefined,
-          messages,
-          output_config: p.effort ? { effort: p.effort } : undefined,
-        };
-        let stream;
-        if (FALLBACK_MODELS.test(model) && p.fallbacks !== false) {
-          stream = this.anthropic(providerId).beta.messages.stream(
-            { ...body, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal });
-        } else {
-          stream = this.anthropic(providerId).messages.stream(body, { signal });
+        const { body, betas } = claudeRequest(p, model, { system, messages, maxTokens, plain });
+        const client = this.anthropic(providerId);
+        let container;
+        for (let resume = 0; ; resume++) {
+          const req = container ? { ...body, container } : body;
+          const stream = betas.length ? client.beta.messages.stream({ ...req, betas }, { signal }) : client.messages.stream(req, { signal });
+          for await (const ev of stream) {
+            if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') yield ev.delta.text;
+          }
+          const final = await stream.finalMessage();
+          if (final.container?.id) container = final.container.id;
+          // A long run of web searches or code pauses the turn: send it back unchanged and Claude carries on.
+          if (final.stop_reason === 'pause_turn' && resume < MAX_RESUMES) {
+            body.messages.push({ role: 'assistant', content: final.content });
+            continue;
+          }
+          if (final.stop_reason === 'refusal') {
+            yield `\n[${model} declined this request${final.stop_details?.category ? ` (${final.stop_details.category})` : ''}]`;
+          } else if (final.stop_reason === 'max_tokens') {
+            yield '\n[output reached the max token limit]';
+          } else if (final.stop_reason === 'pause_turn') {
+            yield '\n[stopped after several rounds of web searches and code; ask again to continue]';
+          }
+          return;
         }
-        for await (const ev of stream) {
-          if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') yield ev.delta.text;
-        }
-        const final = await stream.finalMessage();
-        if (final.stop_reason === 'refusal') {
-          yield `\n[${model} declined this request${final.stop_details?.category ? ` (${final.stop_details.category})` : ''}]`;
-        } else if (final.stop_reason === 'max_tokens') {
-          yield '\n[output reached the max token limit]';
-        }
-        return;
       }
       case 'openai': {
         const r = await fetch(`${p.baseUrl}/chat/completions`, {
