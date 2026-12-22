@@ -127,7 +127,7 @@ function connectEvents() {
     renderSkills(); refreshToday();
     if (runs.some((r) => r.status === 'done' && before.get(r.id) && before.get(r.id) !== 'done')) refreshVault();
   });
-  on('settings', (st) => { S.state.defaultModel = st.defaultModel; if (st.voice) S.state.voice = st.voice; renderEngine(); renderSelects(); renderVoice(); });
+  on('settings', (st) => { S.state.defaultModel = st.defaultModel; if (st.voice) S.state.voice = st.voice; if (st.claudePowers) S.state.claudePowers = st.claudePowers; renderEngine(); renderSelects(); renderVoice(); });
 }
 
 async function refresh() { S.state = await api('/api/state'); renderAll(); }
@@ -838,7 +838,7 @@ $('#view-discuss').onclick = () => {
 };
 
 // ================= engine: one-click switch =================
-const ENGINES = [['auto', 'Auto'], ['claude-code:default', 'Claude Code'], ['codex:default', 'Codex'], ['anthropic:claude-opus-5-5', 'Claude API']];
+const ENGINES = [['auto', 'Auto'], ['claude-code:default', 'Claude Code'], ['codex:default', 'Codex'], ['anthropic:claude-opus-5-6', 'Claude API']];
 const shortRef = (r) => r === 'auto' ? 'AUTO' : (ENGINES.find(([ref]) => ref === r)?.[1] || r.split(':').pop()).toUpperCase();
 function renderEngine() {
   const cur = S.state.defaultModel;
@@ -860,6 +860,7 @@ function renderEngine() {
     return `<button type="button" class="${cur === ref ? 'on' : ''} ${off ? 'off' : ''}" data-engine="${esc(ref)}" title="${esc(off ? (p.status === 'no-key' ? `Needs ${p.keyEnv}` : `Install the ${p.command} command on the GodEye computer`) : `Use ${l} for everything`)}">${esc(l)}</button>`;
   }).join('');
   if (!ENGINES.some(([ref]) => ref === cur)) $('#engine-seg').insertAdjacentHTML('beforeend', `<button type="button" class="on" data-engine="${esc(cur)}">${esc(label)}</button>`);
+  for (const box of document.querySelectorAll('#claude-powers [data-power]')) box.checked = !!S.state.claudePowers?.[box.dataset.power];
   const r = S.state.router;
   $('#router-line').textContent = r ? `Auto: saved skill outputs first, then ${r.smallNow} for quick asks, ${r.bigNow} for deep work.` : '';
 }
@@ -868,6 +869,12 @@ async function setEngine(ref) {
   catch (err) { toast('Engine', err.message); }
 }
 $('#engine-select').onchange = (e) => setEngine(e.target.value);
+$('#claude-powers').onchange = async (e) => {
+  const box = e.target.closest('[data-power]');
+  if (!box) return;
+  try { await api('/api/settings', { method: 'POST', body: { claudePowers: { [box.dataset.power]: box.checked } } }); }
+  catch (err) { box.checked = !box.checked; toast('Claude powers', err.message); }
+};
 $('#engine-quick').onclick = $('#engine-seg').onclick = (e) => {
   const b = e.target.closest('[data-engine]');
   if (!b || b.classList.contains('on')) return;

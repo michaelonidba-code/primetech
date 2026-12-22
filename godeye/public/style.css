@@ -495,3 +495,5 @@ dialog.wide { width: min(760px, 96vw); }
 .morning-list label { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: start; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.03); cursor: pointer; }
 .morning-list label .dim { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .morning-list label.hidden { display: none; }
+h3.mini { font-size: 11px; color: var(--dim); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin: 14px 0 6px; }
+.claude-powers { display: flex; flex-direction: column; gap: 6px; }

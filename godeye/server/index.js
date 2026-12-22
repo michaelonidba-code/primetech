@@ -7,7 +7,7 @@ import os from 'node:os';
 import { EventEmitter } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { spawn, execFile } from 'node:child_process';
-import { loadConfig, ROOT, legacyModel } from './config.js';
+import { loadConfig, ROOT, legacyModel, upgradeModel } from './config.js';
 import { Store, json, readBody, id, safeEqual } from './util.js';
 import { Providers, findCommand, forgetCommand } from './providers.js';
 import { DEFAULT_AGENTS, makeAgentRunner } from './agents.js';
@@ -40,12 +40,13 @@ export function createGodEye(cfg = loadConfig()) {
   core.vapid = vapidKeys(secrets);
   // Settings changed from the app (e.g. the one-click engine switch) override the config file.
   core.settings = new Store(path.join(cfg.dataDir, 'settings.json'), {});
-  if (core.settings.data.defaultModel) cfg.defaultModel = legacyModel(core.settings.data.defaultModel);
+  if (core.settings.data.defaultModel) cfg.defaultModel = upgradeModel(legacyModel(core.settings.data.defaultModel));
   if (core.settings.data.voiceMode) cfg.voice.mode = core.settings.data.voiceMode;
   if (core.settings.data.voiceName) cfg.voice.realtime.voice = core.settings.data.voiceName;
   if (core.settings.data.voiceProfile !== undefined) cfg.voice.voicestudio.profileId = core.settings.data.voiceProfile;
   if (core.settings.data.voiceSteps) cfg.voice.voicestudio.steps = core.settings.data.voiceSteps;
   for (const k of ['pauseMs', 'fastRoute', 'interrupt']) if (core.settings.data[`voice_${k}`] !== undefined) cfg.voice[k] = core.settings.data[`voice_${k}`];
+  if (cfg.providers.anthropic) Object.assign(cfg.providers.anthropic, core.settings.data.claudePowers || {});
   core.providers = new Providers(cfg);
   core.vault = new Vault(cfg);
   core.router = new Router(core);
@@ -141,6 +142,7 @@ export function createGodEye(cfg = loadConfig()) {
   route('GET', '/api/state', async (req, res) => json(res, 200, {
     me: { id: req.device.id, name: req.device.name },
     defaultModel: cfg.defaultModel,
+    claudePowers: claudePowers(),
     providers: core.providers.summary(),
     agents: Object.values(core.agents.data.agents),
     tools: availableTools(cfg).map((t) => ({ name: t.name, desc: t.desc })),
@@ -377,7 +379,10 @@ export function createGodEye(cfg = loadConfig()) {
   route('GET', '/api/vault/file', async (req, res) => json(res, 200, { path: q(req, 'path'), content: core.vault.read(q(req, 'path')) }));
   route('GET', '/api/vault/search', async (req, res) => json(res, 200, core.vault.search(q(req, 'q'))));
 
-  // ---------- settings: one-click engine switch ----------
+  // ---------- settings: one-click engine switch, Claude powers ----------
+  const POWERS = ['webSearch', 'webFetch', 'codeExecution', 'fast'];
+  // Missing settings mean the provider's defaults: on for the server tools, off for fast mode.
+  const claudePowers = () => Object.fromEntries(POWERS.map((k) => [k, k === 'fast' ? !!cfg.providers.anthropic?.fast : cfg.providers.anthropic?.[k] !== false]));
   route('POST', '/api/settings', async (req, res, body) => {
     if (body.defaultModel !== undefined) {
       const ref = String(body.defaultModel);
@@ -415,9 +420,18 @@ export function createGodEye(cfg = loadConfig()) {
       if (typeof body[k] !== 'boolean') return json(res, 400, { error: `${k} must be true or false` });
       cfg.voice[key] = core.settings.data[`voice_${key}`] = body[k];
     }
+    if (body.claudePowers !== undefined) {
+      const c = body.claudePowers;
+      if (!c || typeof c !== 'object' || Object.entries(c).some(([k, v]) => !POWERS.includes(k) || typeof v !== 'boolean')) {
+        return json(res, 400, { error: `claudePowers takes true or false for ${POWERS.join(', ')}` });
+      }
+      if (!cfg.providers.anthropic) return json(res, 400, { error: 'The anthropic provider is not configured' });
+      Object.assign(cfg.providers.anthropic, c);
+      core.settings.data.claudePowers = { ...core.settings.data.claudePowers, ...c };
+    }
     core.settings.save();
-    bus.emit('settings', { defaultModel: cfg.defaultModel, voice: core.voice.status() });
-    json(res, 200, { defaultModel: cfg.defaultModel, voice: core.voice.status() });
+    bus.emit('settings', { defaultModel: cfg.defaultModel, voice: core.voice.status(), claudePowers: claudePowers() });
+    json(res, 200, { defaultModel: cfg.defaultModel, voice: core.voice.status(), claudePowers: claudePowers() });
   });
 
   // ---------- full control and the morning briefing ----------

@@ -89,7 +89,7 @@ export function makeAgentRunner(core) {
       messages.push({ role: 'user', content: `OBSERVATION:\n${observation}` });
     }
     const answer = await providers.complete(model, {
-      system, signal,
+      system, signal, plain: true,
       messages: [...messages, { role: 'user', content: 'Step limit reached. Give your best final answer now, without tools, and list what remains unfinished.' }],
     });
     return { answer: answer.trim(), steps: maxSteps, messages };

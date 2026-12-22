@@ -12,6 +12,7 @@ When someone opens this folder in Claude Code and asks to set up GodEye, walk th
 2. **Connect a model.** Ask which providers they use and have them set the API key as an environment variable
    (names in README, "Where to get API keys"). Never ask them to paste a key into the chat.
    For free local models: Ollama or LM Studio, started from Systems → Neural links (▶ Start, auto, Get a model).
+   With the Claude API, explain Claude powers (Systems → Engine): web search, reading pages, running code, MCP servers (README → Claude powers).
 3. **Second brain.** Ask whether they already use Obsidian. If so, set `vault.path` in `config/godeye.json`
    to their vault. Then help them fill in the "About me" section of `vault/AGENTS.md`: their work, goals and tone.
 4. **Skills.** Ask them to describe a normal working day. Turn each repeatable task into a skill folder
